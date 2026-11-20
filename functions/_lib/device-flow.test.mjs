@@ -133,6 +133,40 @@ test("a non-JSON reply is an outage, not a refusal", async () => {
   assert.deepEqual(result, { ok: false, error: "github_unavailable" });
 });
 
+// GitHub's device-code endpoint intermittently answers 400 `request_failed` ("please
+// try again") or 5xx. Measured 2026-11-20: about 1 start in 15. One failure used to
+// reach the person as "GitHub would not start a sign-in (502)".
+function sequenceFetch(replies) {
+  let i = 0;
+  const impl = async () => {
+    const [body, status] = replies[Math.min(i++, replies.length - 1)];
+    return Response.json(body, { status });
+  };
+  impl.count = () => i;
+  return impl;
+}
+
+test("start retries GitHub's transient failures and then succeeds", async () => {
+  for (const first of [[{ error: "request_failed" }, 400], [{}, 502]]) {
+    const fetchImpl = sequenceFetch([first, [START_OK, 200]]);
+    const result = await startDeviceFlow(CLIENT_ID, fetchImpl);
+    assert.equal(result.ok, true);
+    assert.equal(fetchImpl.count(), 2);
+  }
+});
+
+test("start gives up after three transient failures and reports the last reason", async () => {
+  const fetchImpl = sequenceFetch([[{ error: "request_failed" }, 400]]);
+  assert.deepEqual(await startDeviceFlow(CLIENT_ID, fetchImpl), { ok: false, error: "request_failed" });
+  assert.equal(fetchImpl.count(), 3);
+});
+
+test("start does not retry a refusal that retrying cannot fix", async () => {
+  const fetchImpl = sequenceFetch([[{ error: "device_flow_disabled" }, 400]]);
+  assert.deepEqual(await startDeviceFlow(CLIENT_ID, fetchImpl), { ok: false, error: "device_flow_disabled" });
+  assert.equal(fetchImpl.count(), 1);
+});
+
 test("a partial start reply is refused rather than half-used", async () => {
   const result = await startDeviceFlow(CLIENT_ID, stubFetch({ device_code: "dc", user_code: "X" }));
   assert.equal(result.ok, false);

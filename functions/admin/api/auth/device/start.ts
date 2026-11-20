@@ -29,7 +29,7 @@ export const onRequest = async (context: {
     // Pass GitHub's own reason through. `device_flow_disabled` in particular is a
     // one-checkbox fix on the App, and a generic "sign-in failed" would send
     // someone hunting through this code instead of into App settings.
-    return json(502, { message: "GitHub would not start a sign-in.", error: result.error });
+    return json(503, { message: "GitHub would not start a sign-in.", error: result.error });
   }
 
   return new Response(JSON.stringify(result.view), {

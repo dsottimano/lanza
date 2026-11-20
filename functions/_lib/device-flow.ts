@@ -114,7 +114,14 @@ export async function startDeviceFlow(
   clientId: string,
   fetchImpl: Fetch = globalThis.fetch,
 ): Promise<StartResult> {
-  const data = await post(fetchImpl, DEVICE_CODE_URL, { client_id: clientId });
+  // GitHub's device-code endpoint fails transiently (400 `request_failed`, "please
+  // try again", or 5xx) about 1 start in 15. Nothing has been issued at that point,
+  // so asking again is safe; a real refusal (device_flow_disabled) is not retried.
+  let data: Record<string, unknown> = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    data = await post(fetchImpl, DEVICE_CODE_URL, { client_id: clientId });
+    if (data.error !== "github_unavailable" && data.error !== "request_failed") break;
+  }
   const deviceCode = str(data.device_code);
   const userCode = str(data.user_code);
   const verificationUri = str(data.verification_uri);

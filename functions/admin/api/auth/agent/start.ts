@@ -32,7 +32,7 @@ export const onRequest = async (context: {
 
   const result = await startDeviceFlow(env.AGENT_CLIENT_ID || AGENT_CLIENT_ID);
   if (!result.ok) {
-    return json(502, { message: "GitHub would not start an authorization.", error: result.error });
+    return json(503, { message: "GitHub would not start an authorization.", error: result.error });
   }
 
   return new Response(JSON.stringify(result.view), {
