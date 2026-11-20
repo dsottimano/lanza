@@ -101,4 +101,23 @@ describe("lazy pane load errors", () => {
     expect(errorState.message).toBeNull();
   });
 
+  it("retries other failures once, then tells an owner to reload without developer advice", async () => {
+    vi.stubEnv("DEV", false);
+    const { paneLoadError, errorState } = await load();
+    const retry = vi.fn(), fail = vi.fn();
+    paneLoadError(new Error("Network down"), retry, fail, 1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    paneLoadError(new Error("Network down"), retry, fail, 2);
+    expect(fail).toHaveBeenCalled();
+    expect(errorState.message).toBe("Couldn't load this screen (Network down). Reload the page to try again.");
+  });
+
+  it("keeps the dev server hint in development", async () => {
+    vi.stubEnv("DEV", true);
+    const { paneLoadError, errorState } = await load();
+    paneLoadError(new Error("Network down"), vi.fn(), vi.fn(), 2);
+    expect(errorState.message).toBe(
+      "Couldn't load this screen (Network down). Reload the page to try again. In development, restart npm run dev.",
+    );
+  });
 });

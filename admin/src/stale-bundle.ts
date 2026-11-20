@@ -55,6 +55,7 @@ export function watchStaleBundle(): void {
 export function paneLoadError(error: Error, retry: () => void, fail: () => void, attempts: number): void {
   if (recoverStaleBundle(error)) return fail();
   if (attempts <= 1) return retry();
-  reportError(new Error(`Couldn't load this screen (${error.message}). Reload the page — in dev, restart npm run dev.`));
+  const dev = import.meta.env.DEV ? " In development, restart npm run dev." : "";
+  reportError(new Error(`Couldn't load this screen (${error.message}). Reload the page to try again.${dev}`));
   fail();
 }
