@@ -340,6 +340,54 @@ describe("template safety", () => {
     assert.equal(refused(html), false, "a contact form posting to a form service is ordinary");
   });
 
+  // A same-origin stylesheet or form is not "off this site". La Perle's header and
+  // find templates were warned for `/media/site.css`. Everything that can leave the
+  // origin, however it is spelled, must still be reported.
+  const loadsRemote = (html) => codesOf(html).includes("template-loads-remote");
+  const SAME_ORIGIN = [
+    ["a root-relative stylesheet", `<link rel="stylesheet" href="/media/site.css">`],
+    ["a root-relative form action", `<form action="/api/contact"><input name="email"></form>`],
+    ["a form with no action", `<form><input name="q"></form>`],
+    ["a placeholder inside a same-origin path", `<link rel="stylesheet" href="/css/{{ theme }}.css">`],
+    ["a page-relative stylesheet", `<link rel="stylesheet" href="styles/site.css">`],
+  ];
+  for (const [name, html] of SAME_ORIGIN) {
+    test(`does not report ${name} as remote`, () => assert.equal(loadsRemote(html), false, html));
+  }
+  const CROSS_ORIGIN = [
+    ["an https stylesheet", `<link rel="stylesheet" href="https://fonts.example/x.css">`],
+    ["a mixed-case scheme", `<link rel="stylesheet" href="HtTpS://fonts.example/x.css">`],
+    ["a protocol-relative URL", `<link rel="stylesheet" href="//evil.example/x.css">`],
+    ["leading whitespace and controls", `<link rel="stylesheet" href=" \t\x01//evil.example/x.css">`],
+    ["a tab splitting the slashes", `<link rel="stylesheet" href="/\t/evil.example/x.css">`],
+    ["a backslash host", `<link rel="stylesheet" href="/\\evil.example/x.css">`],
+    ["two backslashes", `<link rel="stylesheet" href="\\\\evil.example/x.css">`],
+    ["a data: URL", `<link rel="stylesheet" href="data:text/css,body{display:none}">`],
+    ["a javascript: action", `<form action="javascript:alert(1)"></form>`],
+    ["a remote form", `<form action="https://forms.example/x"></form>`],
+    ["a placeholder deciding the origin", `<link rel="stylesheet" href="{{ url }}">`],
+    ["a placeholder as the host", `<link rel="stylesheet" href="//{{ host }}/x.css">`],
+    ["a link with no href", `<link rel="stylesheet" imagesrcset="https://evil.example/x.png">`],
+    ["a remote formaction inside a local form", `<form action="/ok"><button formaction="https://evil.example/x">Go</button></form>`],
+    ["a remote formaction outside the form", `<form id="f" action="/ok"></form><button form="f" FORMACTION="https://evil.example/x">Go</button>`],
+    ["a remote formaction on a form with no action", `<form><input type="submit" formaction="//evil.example/x"></form>`],
+    ["a local href with a remote imagesrcset", `<link rel="preload" as="image" href="/x.png" imagesrcset="/a.png 1x, https://evil.example/y.png 2x">`],
+    ["a local href with a srcset", `<link rel="preload" as="image" href="/x.png" srcset="https://evil.example/y.png">`],
+    ["a control character before the placeholder", `<link rel="stylesheet" href="\x01{{ url }}">`],
+    ["an encoded control character before the placeholder", `<link rel="stylesheet" href="&#1;{{ url }}">`],
+    ["a tab before the placeholder", `<form action="\t{{ url }}"></form>`],
+  ];
+  for (const [name, html] of CROSS_ORIGIN) {
+    test(`reports ${name} as remote`, () => assert.ok(loadsRemote(html), html));
+  }
+
+  test("only codes refused from an agent say they are refused", () => {
+    const html = `<link rel="stylesheet" href="https://fonts.example/x.css"><a href="about">x</a><script>1</script>`;
+    for (const p of checkTemplateSafety(html, "t")) {
+      assert.equal(/refused from an agent/.test(p.message), UNTRUSTED_AUTHOR_CODES.has(p.code), p.code);
+    }
+  });
+
   test("a relative URL is reported but NOT refused", () => {
     // It cannot reach code or another origin, so refusing it would be a lie about
     // why. It is still reported, because a page at /services/x/ resolves `about`

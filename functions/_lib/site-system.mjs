@@ -251,12 +251,44 @@ const SAFETY = [
   },
   {
     code: "template-loads-remote",
-    matches: (d) => d.kind === "element" && ["form", "link"].includes(d.tag),
+    // Local only when every URL-bearing attribute is the one judged (href on a link,
+    // action on a form) and stays on this origin. srcset-style lists are not judged.
+    matches: (d, html) => {
+      if (d.kind !== "element" || !["link", "form"].includes(d.tag)) return false;
+      const judged = d.tag === "link" ? "href" : "action";
+      const attrs = d.urlAttrs ?? [];
+      if (d.tag === "link" ? !attrs.length : /formaction/i.test(html)) return true;
+      return attrs.some((a) => a.name !== judged || crossOrigin(a.value));
+    },
     why:
       "fetches from, or posts to, somewhere off this site. Legitimate for a contact form " +
       "or a webfont, so it is reported and not refused. Read it in the diff",
   },
 ];
+
+// What checkTemplateSafety substitutes for a placeholder. One at the START of a URL
+// means content, not the template, decides where it points.
+const PLACEHOLDER = "/lanzasafeplaceholder";
+
+/**
+ * Whether a URL can leave the page's own origin. Resolved by the WHATWG parser, as a
+ * browser would (case, whitespace, control characters, backslashes), against two
+ * unrelated origins: only a URL relative to the page stays on both. A placeholder that
+ * resolves to the start of the path stood at the start of the URL, so content decides
+ * the origin; judged after parsing, so stripped controls cannot hide it. A `formaction`
+ * anywhere can send a form elsewhere, so forms are judged with it (see SAFETY).
+ * @param {string} url
+ */
+function crossOrigin(url) {
+  try {
+    return ["https://a.invalid/p/", "http://b.invalid/q/"].some((base) => {
+      const resolved = new URL(url, base);
+      return resolved.origin !== new URL(base).origin || resolved.pathname.startsWith(PLACEHOLDER);
+    });
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Codes an UNTRUSTED author (an agent over MCP) may not produce. `template-loads-remote`
@@ -292,20 +324,22 @@ export function checkTemplateSafety(html, where) {
   // The substitution is deliberately NOT scheme-shaped, so `href="javascript:{{x}}"`
   // still reads as `javascript:/…` and is still caught. What a VALUE does at render time
   // is a separate check with its own backstop (renderChecked).
-  const inert = html.replace(/\{\{\{[^}]*\}\}\}|\{\{[^}]*\}\}/g, "/lanzasafeplaceholder");
+  const inert = html.replace(/\{\{\{[^}]*\}\}\}|\{\{[^}]*\}\}/g, PLACEHOLDER);
   for (const d of dangerousConstructs(inert)) {
     // SVG sprite references (`<use href="#icon">`) are ordinary; a hostile URL on one
     // is already caught as `url-scheme` by the walk itself.
     if (d.kind === "element" && d.tag === "use") continue;
-    const rule = SAFETY.find((r) => r.matches(d));
+    const rule = SAFETY.find((r) => r.matches(d, inert));
     if (!rule) continue; // <style>, background-image url() — what templates are made of
     problems.push(
       problem(
         "warning",
         rule.code,
         where,
-        `${d.detail} ${rule.why}. Safe from a human with repo access; refused from an ` +
-          `agent over MCP, which may be acting on injected input.`,
+        `${d.detail} ${rule.why}.` +
+          (UNTRUSTED_AUTHOR_CODES.has(rule.code)
+            ? ` Safe from a human with repo access; refused from an agent over MCP, which may be acting on injected input.`
+            : ""),
       ),
     );
   }

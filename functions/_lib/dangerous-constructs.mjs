@@ -64,7 +64,11 @@ export const URL_ATTRS = new Set([
  * `kind` is what it is; `tag` is set on element findings so a caller can apply policy
  * per element without re-parsing the key.
  *
- * @typedef {{ key: string, kind: string, detail: string, tag?: string }} Danger
+ * `urlAttrs` (element findings only) lists every URL-bearing attribute, raw, for
+ * callers that judge where an element reaches. It is not part of `key`.
+ *
+ * @typedef {{ key: string, kind: string, detail: string, tag?: string,
+ *             urlAttrs?: Array<{ name: string, value: string }> }} Danger
  */
 
 /**
@@ -138,6 +142,9 @@ export function dangerousConstructs(html) {
         kind: "element",
         detail: `<${n.nodeName}${attrs ? ` ${attrs}` : ""}>`,
         tag: n.nodeName,
+        urlAttrs: (n.attrs ?? [])
+          .map((a) => ({ name: a.name.toLowerCase(), value: a.value }))
+          .filter((a) => URL_ATTRS.has(a.name) || a.name === "imagesrcset"),
       });
     }
     for (const c of n.childNodes ?? []) walk(c);
