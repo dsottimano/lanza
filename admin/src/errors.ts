@@ -4,12 +4,15 @@ import { GitHubError } from "./backend/github";
 // Global error channel. Operational failures anywhere in the CMS (load / save /
 // list / upload) call reportError(); a single ErrorDialog (mounted in App.vue)
 // renders the latest one.
-export const errorState = reactive<{ message: string | null; status: number | null }>({
+// `reload` asks for a Reload button: the CMS itself was updated under an open tab.
+export const errorState = reactive<{ message: string | null; status: number | null; reload: boolean }>({
   message: null,
   status: null,
+  reload: false,
 });
 
 export function reportError(e: unknown, fallback = "Something went wrong."): void {
+  errorState.reload = false;
   if (e instanceof GitHubError) {
     errorState.status = e.status;
     errorState.message = e.message || fallback;
@@ -26,6 +29,7 @@ export function reportError(e: unknown, fallback = "Something went wrong."): voi
 }
 
 export function clearError(): void {
+  errorState.reload = false;
   errorState.message = null;
   errorState.status = null;
 }

@@ -4,6 +4,7 @@
 // (401/403/404) is either a lapsed sign-in the person can redo or missing access to
 // the repository — never a token they could paste in here.
 import { errorState, clearError, isAuthError } from "../errors";
+import { reloadForUpdate } from "../stale-bundle";
 import { onBeforeUnmount, ref, watchEffect } from "vue";
 
 const dialog = ref<HTMLDialogElement>();
@@ -26,7 +27,7 @@ onBeforeUnmount(() => dialog.value?.close());
       <div class="mb-3 flex items-center gap-2">
         <span class="flex size-7 items-center justify-center rounded-full bg-rose-100 text-rose-600" aria-hidden="true">!</span>
         <h2 id="error-dialog-title" class="text-base font-semibold text-zinc-900">
-          {{ isAuthError(errorState.status) ? "Access problem" : "Something went wrong" }}
+          {{ errorState.reload ? "Lanza was updated" : isAuthError(errorState.status) ? "Access problem" : "Something went wrong" }}
         </h2>
       </div>
 
@@ -47,6 +48,7 @@ onBeforeUnmount(() => dialog.value?.close());
       </p>
 
       <div class="mt-5 flex justify-end gap-2">
+        <button v-if="errorState.reload" data-reload class="btn btn-primary" @click="reloadForUpdate">Reload</button>
         <button
           autofocus
           class="rounded-lg px-4 py-2 text-sm text-zinc-600 transition hover:bg-[var(--surface)]"

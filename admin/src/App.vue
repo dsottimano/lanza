@@ -6,6 +6,7 @@ import Sidebar from "./ui/Sidebar.vue";
 import CollectionList from "./ui/CollectionList.vue";
 import ErrorDialog from "./ui/ErrorDialog.vue";
 import PublicationTask from "./ui/PublicationTask.vue";
+import { paneLoadError } from "./stale-bundle";
 
 // Lazy: every other pane is its own chunk, split out of the entry bundle. The
 // big win is EditorView, which pulls the whole TipTap/ProseMirror stack; HelpView
@@ -19,15 +20,7 @@ const lazyPane = (loader: () => Promise<unknown>) =>
     loader: loader as never,
     loadingComponent: PaneFallback,
     delay: 0,
-    onError(error, retry, fail, attempts) {
-      if (attempts <= 1) return retry();
-      reportError(
-        new Error(
-          `Couldn't load this screen (${error.message}). Reload the page — in dev, restart npm run dev.`,
-        ),
-      );
-      fail();
-    },
+    onError: paneLoadError,
   });
 
 const EditorView = lazyPane(() => import("./ui/EditorView.vue"));

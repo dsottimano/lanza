@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ErrorDialog from "./ErrorDialog.vue";
-import { clearError, reportError } from "../errors";
+import { clearError, errorState, reportError } from "../errors";
 
 afterEach(clearError);
 
@@ -33,5 +33,18 @@ describe("global error dialog", () => {
     expect(dialog.open).toBe(true);
     expect(w.text()).toContain('Second failure');
     w.unmount();
+  });
+  it("offers Reload, not a failure title, when the CMS was updated under the tab", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    reportError("This screen was updated. Reload to continue.");
+    errorState.reload = true;
+    const w = mount(ErrorDialog, { attachTo: document.body });
+    await nextTick();
+    expect(w.get("#error-dialog-title").text()).toBe("Lanza was updated");
+    await w.get("[data-reload]").trigger("click");
+    expect(reload).toHaveBeenCalledTimes(1);
+    w.unmount();
+    vi.unstubAllGlobals();
   });
 });
