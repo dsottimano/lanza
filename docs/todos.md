@@ -1,21 +1,19 @@
-# Single publish review — December 3, 2026
+# Lanza 0.1.35 and DefineMG deployment — December 3, 2026
 
-Local 0.1.35 also consolidates /pending and /publish onto the grouped review.
-Publish everything submits its displayed snapshot directly. 689 CMS tests passed,
-site validation was clean, and the CMS, 15-page site and fresh four-page tenant
-built from the rebuilt assets and package. Empty collections and bundle-size
-warnings remain. Browser and deployment verification are pending. Registry latest
-and onboarding still pin 0.1.34. Await publication approval. DefineMG's page-body
-migration is separate and remains necessary before upgrading it.
+Writing tools live in Details. Both publish routes use the grouped review and its
+displayed snapshot. Source/tag 15cfe0f, trusted publish run 47214149954, npm latest
+0.1.35. Verified public tarball integrity, clean starter build and onboarding main
+ca5ea15 exact 0.1.35 pin. 652 server/script and 689 CMS tests passed. Astro check
+reported 0 errors, 0 warnings and 99 hints.
 
-# Writing canvas cleanup — December 3, 2026
-
-Prepared 0.1.35 locally on top of d02d3ea, including the four earlier branch commits.
-Writing controls now live in Details. Selection actions remain available on the canvas.
-17 focused CMS tests passed. Site validation, CMS build, 15-page site build and
-fresh template build from the packed tarball passed. Astro reported empty collections
-and a chunk-size warning. Browser verification and tenant deployment are pending.
-Public npm latest and the onboarding template still use 0.1.34. Await release approval.
+DefineMG migrated 16 designed pages in 536e0a5, then deployed the public 0.1.35
+pin and lockfile in db04091. Both Cloudflare builds succeeded (production 8063a8b6,
+staging 8cc0b820). Compared rendered page content before and after, verified CMS
+title edits on the 16 routes, 8 contact tests and 39-page build. Four checker warnings
+flag existing tenant scripts. Live /posts/ redirects to /blog/. Authenticated
+editor/publish interactions were covered by component tests only. Other tenants
+require separate review. Potential follow-up: preflight software updates against
+tenant content before committing a dependency change to staging.
 
 # Preview indexing default — October 15, 2026
 
