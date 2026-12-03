@@ -5,7 +5,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { captureRequestAnchor, htmlHash, createAgentRequest, listAgentRequests, newRequestId, requestActions, requestContext, requestInstructions, resolveAgentRequest,
   type RequestAction, type RequestAnchor, type SavedRequest } from "../backend/agent-requests";
 
-const props = defineProps<{ editor?: Editor; path: string | null; enabled: boolean; locked: boolean;
+const props = defineProps<{ controlsTarget?: HTMLElement; editor?: Editor; path: string | null; enabled: boolean; locked: boolean;
   reviewReplacement: (anchor: RequestAnchor, html: string) => Promise<boolean> }>();
 const emit = defineEmits<{ busy: [value: boolean] }>();
 const open = ref(false);
@@ -203,11 +203,13 @@ async function copy(saved: SavedRequest) {
 
 <template>
   <div v-if="enabled" class="agent-requests">
-    <div class="request-heading">
-      <button ref="requestButton" class="btn btn-ghost" type="button" :aria-expanded="open" aria-controls="agent-request-panel" @click="open = !open">Requests<span v-if="count"> ({{ count }}{{ truncated ? '+' : '' }})</span></button>
-      <span v-if="!path" class="request-hint">Save your draft to attach a request.</span>
-      <span v-else class="request-hint">Select text to ask your agent.</span>
-    </div>
+    <Teleport :to="controlsTarget" :disabled="!controlsTarget">
+      <div class="request-heading">
+        <button ref="requestButton" class="btn btn-ghost" type="button" :aria-expanded="open" aria-controls="agent-request-panel" @click="open = !open">Requests<span v-if="count"> ({{ count }}{{ truncated ? '+' : '' }})</span></button>
+        <span v-if="!controlsTarget && !path" class="request-hint">Save your draft to attach a request.</span>
+        <span v-else-if="!controlsTarget" class="request-hint">Select text to ask your agent.</span>
+      </div>
+    </Teleport>
     <div v-if="available && selectedText.trim() && !pending" ref="selectionMenu" class="selection-requests" :style="menuPosition" role="toolbar" aria-label="Ask your agent about selected text">
       <span class="sr-only">Selected: {{ selectedText.slice(0, 160) }}</span>
       <button v-for="(label, action) in requestActions" :key="action" type="button" class="btn btn-ghost" :disabled="locked || working || capturing"

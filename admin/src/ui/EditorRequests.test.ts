@@ -83,10 +83,12 @@ it("hides agent highlights, notices and requests until the Agent requests plugin
   expect(agentUi(wrapper)).toEqual({ requests: false, hint: false, notice: false, highlights: false });
   expect(fetcher.mock.calls.some(([url]) => String(url).startsWith("/admin/api/agent-requests"))).toBe(false);
 });
-it("shows agent highlights, notices and requests when the Agent requests plugin is enabled", async () => {
+it("keeps agent tools in Details and the writing canvas clear when the plugin is enabled", async () => {
   const { wrapper } = await fixture(); wrapper.findComponent(Editor).vm.editor!.commands.setTextSelection(1);
   await flushPromises();
-  expect(agentUi(wrapper)).toEqual({ requests: true, hint: true, notice: true, highlights: true });
+  expect(wrapper.get("#writing-options details").text()).toContain("Requests");
+  expect(wrapper.get(".editor-paper").text()).not.toMatch(/Select text to ask|Review research facts|Agent-origin fields/);
+  expect(agentUi(wrapper)).toEqual({ requests: true, hint: true, notice: false, highlights: true });
 });
 it("keeps the agent UI hidden when the plugin state cannot be read", async () => {
   fetcher.mockImplementation(async (url: string) => String(url).startsWith("/admin/api/plugins")

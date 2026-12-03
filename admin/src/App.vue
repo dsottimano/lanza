@@ -40,7 +40,6 @@ const ContentTypesView = lazyPane(() => import("./ui/ContentTypesView.vue"));
 const PeopleView = lazyPane(() => import("./ui/PeopleView.vue"));
 const PluginWorkspace = lazyPane(() => import("./ui/PluginWorkspace.vue"));
 const AgentView = lazyPane(() => import("./ui/AgentView.vue"));
-const PublishView = lazyPane(() => import("./ui/PublishView.vue"));
 const PendingView = lazyPane(() => import("./ui/PendingView.vue"));
 const OnboardingWizard = lazyPane(() => import("./ui/OnboardingWizard.vue"));
 import { GitHubClient } from "./backend/github";
@@ -413,13 +412,8 @@ function onOnboarded() {
       <PeopleView v-else-if="pane === 'people'" @back="backToList" />
       <PluginWorkspace v-else-if="pane === 'plugins' && ownerView" :client="client" @back="backToList" />
       <AgentView v-else-if="pane === 'agent'" @back="backToList" />
-      <PublishView
-        v-else-if="pane === 'publish'"
-        :client="client"
-        @back="backToList"
-      />
       <PendingView
-        v-else-if="pane === 'pending'"
+        v-else-if="pane === 'pending' || pane === 'publish'"
         :client="client"
         @back="backToList"
       />

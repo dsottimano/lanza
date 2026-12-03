@@ -3,18 +3,8 @@
 // doesn't, in one screen. One `compare` request builds the whole list (see
 // backend/pending-changes.ts); opening a row is what loads that entry's detail.
 //
-// Two things this screen is careful NOT to imply:
-//
-//   * That any row can be published on its own. Publishing is a staging→main
-//     merge, all of it at once, so the only control here is a link to the Publish
-//     screen labelled as what it does. A per-row "Publish" button would quietly
-//     ship every other row with it.
-//   * That everything pending is a page. A settings file, a template and an
-//     upload are all real pending changes and all belong on this list, but each
-//     is labelled as itself (the classifier's tagged union makes mislabelling a
-//     compile error rather than a review catch).
 import { computed, onMounted, ref } from "vue";
-import { GitHubClient, type PublishReview } from "../backend/github";
+import { GitHubClient, GitHubError, PublishReviewError, type PublishReview } from "../backend/github";
 import {
   loadPendingChanges,
   movedPublicUrl,
@@ -25,7 +15,8 @@ import { COLLECTIONS, getCollection, entryFolder, fileEntryPath, type FileEntry 
 import { SCHEMA_PATH } from "../backend/schema";
 import { site } from "../backend/site";
 import { entryRoute } from "../router";
-import { reportError } from "../errors";
+import { versionState, securityUpdateRequired } from "../backend/version";
+import { reportError, clearError } from "../errors";
 
 const props = defineProps<{ client: GitHubClient }>();
 const emit = defineEmits<{ (e: "back"): void }>();
@@ -35,8 +26,65 @@ const changes = ref<PendingChange[]>([]);
 const loading = ref(true);
 const failed = ref(false);
 
+const problem = ref<string | null>(null);
+const syncing = ref(false);
+const diverged = computed(() => review.value?.diff.status === "diverged");
+const publishing = ref(false);
+const doneMsg = ref<string | null>(null);
+
+const blocked = computed(() =>
+  versionState.value ? securityUpdateRequired(versionState.value) : false,
+);
+
+async function publish() {
+  if (discarding.value || publishing.value || syncing.value || loading.value || !review.value || !changes.value.length || blocked.value || diverged.value) return;
+  publishing.value = true;
+  doneMsg.value = null;
+  problem.value = null;
+  clearError();
+  try {
+    const { merged } = await props.client.publish(
+      "lanza: publish staging → production", review.value,
+    );
+    doneMsg.value = merged
+      ? "Published — the site is rebuilding."
+      : "Nothing to publish — production is already up to date.";
+    await load();
+  } catch (e) {
+    if (e instanceof GitHubError && e.status === 409) {
+      problem.value = "Your drafts are safe. The live site and drafts contain conflicting edits. Ask your agent to reconcile both versions on staging, preserving your changes, then check again. Nothing was overwritten.";
+    } else if (e instanceof PublishReviewError) {
+      problem.value = e.message;
+      await load();
+    } else {
+      reportError(e, "Publish failed.");
+    }
+  } finally {
+    publishing.value = false;
+  }
+}
+
+async function updateDrafts() {
+  if (discarding.value || !review.value || syncing.value || publishing.value || loading.value) return;
+  syncing.value = true;
+  problem.value = null;
+  try {
+    await props.client.updateDrafts(review.value);
+    doneMsg.value = "Drafts updated. Review the combined changes below before publishing.";
+    await load();
+  } catch (e) {
+    if (e instanceof GitHubError && e.status === 409) {
+      problem.value = "Your drafts are safe. Both versions changed the same content, so they need to be reconciled by your agent. Ask it to merge main into staging while preserving your edits, then check again. Nothing was overwritten.";
+    } else if (e instanceof PublishReviewError) {
+      problem.value = e.message;
+      await load();
+    } else reportError(e, "Couldn't update drafts.");
+  } finally { syncing.value = false; }
+}
+
 async function load() {
   loading.value = true;
+  changes.value = [];
   failed.value = false;
   review.value = null;
   try {
@@ -190,7 +238,7 @@ function discardSummary(): string {
 }
 
 async function discardAll(): Promise<void> {
-  if (!changes.value.length || discarding.value || loading.value || failed.value || !review.value) return;
+  if (!changes.value.length || discarding.value || publishing.value || syncing.value || loading.value || failed.value || !review.value) return;
   if (!window.confirm(discardSummary())) return;
   discarding.value = true;
   try {
@@ -216,23 +264,49 @@ async function discardAll(): Promise<void> {
            draft away. The only publish control on this screen says what it does —
            there is no per-row publish, so offering one would be a lie. -->
       <div class="flex items-center gap-2">
-        <button class="btn btn-ghost" :disabled="discarding || loading" @click="load">Refresh review</button>
-        <button v-if="changes.length" class="btn btn-ghost" :disabled="discarding || loading || failed || !review" @click="discardAll">
+        <button class="btn btn-ghost" :disabled="discarding || publishing || syncing || loading" @click="load">Refresh review</button>
+        <button v-if="changes.length" class="btn btn-ghost" :disabled="discarding || publishing || syncing || loading || failed || !review" @click="discardAll">
           {{ discarding ? "Discarding…" : "Discard everything" }}
         </button>
-        <router-link v-if="changes.length" class="btn btn-primary" to="/publish"> Publish everything </router-link>
+        <button v-if="changes.length" class="btn btn-primary" :disabled="discarding || publishing || syncing || loading || failed || blocked || diverged || !review" @click="publish">
+          {{ publishing ? "Publishing…" : "Publish everything" }}
+        </button>
       </div>
     </header>
 
     <main class="mx-auto max-w-3xl px-6 pt-8 pb-24">
       <h1 class="mb-1 font-serif text-3xl font-bold tracking-tight text-zinc-900">
-        Waiting to publish
+        Review &amp; publish
       </h1>
       <p class="mb-6 text-sm text-zinc-600">
         Everything saved to your drafts that the live site doesn't have yet. Publishing sends
         <strong>all of it</strong> at once.
       </p>
 
+      <div v-if="blocked" class="mb-4 border-l-2 border-red-600 bg-red-50 px-4 py-3">
+        <p class="text-sm leading-relaxed text-red-900">
+          <strong class="font-semibold">Publishing is paused until this site is updated.</strong>
+          It runs a version of the Lanza software that has been marked unsafe, and a
+          build on that version is refused - so publishing now would leave the live site
+          on its old content with no explanation. Go to <em>Software</em> and install the
+          update, then publish.
+        </p>
+      </div>
+
+      <p v-if="doneMsg" class="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        {{ doneMsg }}
+      </p>
+
+      <div v-if="problem" role="alert" class="mb-4 border-l-2 border-amber-600 bg-amber-50 p-4">
+        <h2 class="font-semibold">Publishing paused</h2>
+        <p class="mt-2 text-sm">{{ problem }}</p>
+        <button class="btn btn-ghost mt-3" :disabled="discarding || loading || publishing || syncing" @click="load">Check again</button>
+      </div>
+      <div v-if="diverged" class="mb-4 border-l-2 border-amber-600 bg-amber-50 p-4">
+        <h2 class="font-semibold">The live site has newer changes</h2>
+        <p class="mt-2 text-sm">Bring those changes into your drafts first. Your edits will be preserved. If the same content changed in both versions, we'll stop so it can be reconciled.</p>
+        <button class="btn btn-secondary mt-3" :disabled="discarding || syncing || loading || publishing" @click="updateDrafts">{{ syncing ? 'Updating drafts…' : 'Update drafts' }}</button>
+      </div>
       <div v-if="loading" class="card divide-y divide-[var(--border)] overflow-hidden">
         <div v-for="n in 4" :key="n" class="px-4 py-3.5">
           <span class="skeleton h-3.5 w-48 block" />

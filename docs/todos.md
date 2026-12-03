@@ -1,3 +1,22 @@
+# Single publish review — December 3, 2026
+
+Local 0.1.35 also consolidates /pending and /publish onto the grouped review.
+Publish everything submits its displayed snapshot directly. 689 CMS tests passed,
+site validation was clean, and the CMS, 15-page site and fresh four-page tenant
+built from the rebuilt assets and package. Empty collections and bundle-size
+warnings remain. Browser and deployment verification are pending. Registry latest
+and onboarding still pin 0.1.34. Await publication approval. DefineMG's page-body
+migration is separate and remains necessary before upgrading it.
+
+# Writing canvas cleanup — December 3, 2026
+
+Prepared 0.1.35 locally on top of d02d3ea, including the four earlier branch commits.
+Writing controls now live in Details. Selection actions remain available on the canvas.
+17 focused CMS tests passed. Site validation, CMS build, 15-page site build and
+fresh template build from the packed tarball passed. Astro reported empty collections
+and a chunk-size warning. Browser verification and tenant deployment are pending.
+Public npm latest and the onboarding template still use 0.1.34. Await release approval.
+
 # Preview indexing default — October 15, 2026
 
 Shared staging/preview robots meta noindex is publicly released in **0.1.30**.

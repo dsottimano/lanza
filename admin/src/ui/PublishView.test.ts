@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
-import PublishView from './PublishView.vue';
+import PendingView from './PendingView.vue';
 import { GitHubError, PublishReviewError, type GitHubClient } from '../backend/github';
 import { clearError, errorState } from '../errors';
 const snapshot={productionSha:'a',stagingSha:'b',diff:{status:'ahead',files:[{filename:'page.md',status:'modified'}]}};
 afterEach(clearError);
 function setup(status='ahead') {
   const client={publishReview:vi.fn().mockResolvedValue({...snapshot,diff:{...snapshot.diff,status}}),publish:vi.fn().mockResolvedValue({merged:true}),updateDrafts:vi.fn().mockResolvedValue(undefined)};
-  const wrapper=mount(PublishView,{props:{client:client as unknown as GitHubClient}});
+  const wrapper=mount(PendingView,{props:{client:client as unknown as GitHubClient}});
   return {client,wrapper};
 }
 it('one publish click sends one request and blocks duplicate clicks while pending',async()=>{
@@ -45,7 +45,7 @@ it('requires another review when drafts change before publishing',async()=>{
 it('does not show a failed refresh as nothing to publish',async()=>{
   const {client,wrapper}=setup();client.publishReview.mockRejectedValue(new Error('Network down'));await flushPromises();
   await wrapper.find('header .btn-primary').trigger('click');await flushPromises();
-  expect(wrapper.text()).toContain('Couldn’t check unpublished changes');
+  expect(wrapper.text()).toContain("Couldn't check what's waiting");
   expect(wrapper.text()).not.toContain('staging matches production');
-  expect(wrapper.find('header .btn-primary').attributes('disabled')).toBeDefined();wrapper.unmount();
+  expect(wrapper.find('header .btn-primary').exists()).toBe(false);wrapper.unmount();
 });

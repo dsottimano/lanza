@@ -137,6 +137,7 @@ const urlFrame = computed(() =>
 );
 const urlPrefix = computed(() => urlFrame.value?.prefix ?? "");
 const urlSuffix = computed(() => urlFrame.value?.suffix ?? "");
+const requestControls = ref<HTMLElement>();
 const agentRequestsRef = ref<InstanceType<typeof AgentRequests>>();
 const agentRequestsOn = useAgentRequestsEnabled();
 const translationPreparing = ref(false);
@@ -627,8 +628,6 @@ onMounted(async () => {
                 <span aria-hidden="true">Aa</span> {{ focusFormatting ? "Hide formatting" : "Format" }}
               </button>
             </div>
-            <p v-if="agentRequestsOn" class="writing-notice">Dotted highlights identify agent-written text. Unmarked text has no recorded origin; it is not certified human-written.</p>
-            <details v-if="agentRequestsOn && Object.keys(fieldRecords(data)).length" class="writing-notice"><summary>Agent-origin fields</summary><ul><li v-for="(_, path) in fieldRecords(data)" :key="path">{{ path }}</li></ul></details>
             <p v-if="translationPreparing" role="status" class="writing-notice">Saving your latest edits for translation…</p>
             <p v-if="translationIssue" role="alert" class="writing-notice">{{ translationIssue }}</p>
             <div v-if="editorRef?.editor && focusFormatting" id="writing-formatting">
@@ -646,14 +645,6 @@ onMounted(async () => {
                 @input="markDirty(); growTitle()"
               />
             </label>
-            <AgentRequests v-if="agentRequestsOn" ref="agentRequestsRef" :editor="editorRef?.editor" :path="currentPath" :enabled="isOwner()"
-              :locked="editorLoading || loadFailed || saving || deleting || preparingPublication || !!recovery || !!editorProblem || !!saveError || !!bodyReview"
-              :review-replacement="reviewRequestReplacement" @busy="requestBusy = $event" />
-            <div v-if="isOwner() && currentPath && collection.name === 'posts'" class="my-3 text-sm">
-              <button type="button" class="btn btn-ghost" :disabled="requestBusy || editorLoading || saving || deleting || preparingPublication || !!recovery || !!bodyReview" @click="reviewResearchFacts">Review research facts</button>
-              <p>Select the facts section to replace it, or leave the selection empty to add facts at the end.</p>
-              <p v-if="researchIssue" role="alert">{{ researchIssue }}</p>
-            </div>
             <Editor ref="editorRef" :initial-html="bodyHtml" :client="client" :show-inspector="false" :show-agent-origin="agentRequestsOn" @change="markDirty" @invalid="editorProblem = $event" />
           </div>
         </div>
@@ -675,6 +666,16 @@ onMounted(async () => {
             </div>
           </div>
           <p class="writing-details-intro">How this {{ collection.labelSingular.toLowerCase() }} appears on your site.</p>
+          <p v-if="agentRequestsOn && isOwner()" class="writing-details-intro">{{ currentPath ? "Select text to ask your agent." : "Save your draft to attach a request." }}</p>
+          <details v-show="isOwner() && (agentRequestsOn || (currentPath && collection.name === 'posts'))">
+            <summary>Writing tools</summary>
+            <div ref="requestControls" />
+            <div v-if="isOwner() && currentPath && collection.name === 'posts'" class="my-3 text-sm">
+              <button type="button" class="btn btn-ghost" :disabled="requestBusy || editorLoading || saving || deleting || preparingPublication || !!recovery || !!bodyReview" @click="reviewResearchFacts">Review research facts</button>
+              <p>Select the facts section to replace it, or leave the selection empty to add facts at the end.</p>
+              <p v-if="researchIssue" role="alert">{{ researchIssue }}</p>
+            </div>
+          </details>
           <EntryLocaleBar show-urls :client="client" :collection="collection" :locale="locale" :slug="entryStem" :data="data" />
           <div class="writing-address">
             <SlugField :editable="!publicUrlEditing || !currentPath || isOwner()" v-model="slug"
@@ -735,6 +736,9 @@ onMounted(async () => {
             />
           </WritingPanel>
         </aside>
+        <AgentRequests class="contents" v-if="agentRequestsOn && !loading" ref="agentRequestsRef" :controls-target="requestControls" :editor="editorRef?.editor" :path="currentPath" :enabled="isOwner()"
+          :locked="editorLoading || loadFailed || saving || deleting || preparingPublication || !!recovery || !!editorProblem || !!saveError || !!bodyReview"
+          :review-replacement="reviewRequestReplacement" @busy="requestBusy = $event" />
       </div>
     </main>
   </div>

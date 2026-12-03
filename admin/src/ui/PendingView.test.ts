@@ -83,8 +83,8 @@ describe("PendingView — publishing is all or nothing", () => {
     // A per-row "Publish" would be a lie: publishing is a staging→main merge, so
     // it always sends every row. There must be exactly one, and it must say so.
     expect(w.text()).toContain("Publish everything");
-    expect(hrefs(w)).toContain("/publish");
-    expect(w.findAll('[href="/publish"]')).toHaveLength(1);
+    expect(hrefs(w)).not.toContain("/publish");
+    expect(w.findAll('button.btn-primary')).toHaveLength(1);
   });
 
   it("warns that publishing sends all of it", async () => {
