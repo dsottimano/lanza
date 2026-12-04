@@ -1,6 +1,6 @@
 {
   "name": "lanza-site",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "private": false,
   "repository": {
     "type": "git",
@@ -31,7 +31,7 @@
     "plugins"
   ],
   "engines": {
-    "node": ">=22"
+    "node": "^22.23.4 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -46,9 +46,9 @@
     "check:plugins": "node scripts/build-plugins.mjs"
   },
   "dependencies": {
-    "astro": "7.3.8",
+    "astro": "7.4.14",
     "diff": "9.0.0",
-    "isomorphic-dompurify": "3.19.0",
+    "isomorphic-dompurify": "4.9.0",
     "js-yaml": "4.3.2",
     "parse5": "7.3.0",
     "three": "^0.186.0"

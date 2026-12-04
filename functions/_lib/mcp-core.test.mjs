@@ -285,6 +285,44 @@ test("update_content merges frontmatter and preserves untouched keys", async () 
   assert.match(written, /<p>Body<\/p>/); // body preserved (not passed)
 });
 
+test("update_content rejects a stale caller SHA and accepts a fresh read", async () => {
+  const path = "content/pages/en/about.md";
+  const original = "---\ntitle: About\n---\n";
+  const gh = fakeGitHub({ "data/schema.json": SCHEMA, [path]: original });
+  const edit = { path, frontmatter: { title: "Revised" } };
+  const stale = await callRaw("update_content", { ...edit, expectedSha: "old" });
+  assert.ok(isError(stale));
+  assert.match(errText(stale), /reread/i);
+  assert.equal(gh.files.get(path), original);
+  const { sha } = await callData("read_content", { path });
+  await callData("update_content", { ...edit, expectedSha: sha });
+  assert.match(gh.files.get(path), /Revised/);
+});
+
+test("update_content guards the revision it merged when the caller omits expectedSha", async () => {
+  const path = "content/pages/en/about.md";
+  const human = "---\ntitle: Human edit\n---\n";
+  const gh = fakeGitHub({ "data/schema.json": SCHEMA, [path]: "---\ntitle: About\n---\n" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!new URL(url).pathname.endsWith(path)) return originalFetch(url, init);
+    if (init.method === "PUT") {
+      if (JSON.parse(init.body).sha !== "human-sha") return new Response(null, { status: 409 });
+    } else if (gh.files.get(path) === human) {
+      return Response.json({ content: b64(human), sha: "human-sha" });
+    } else {
+      const read = await originalFetch(url, init);
+      gh.files.set(path, human);
+      return read;
+    }
+    return originalFetch(url, init);
+  };
+  const result = await callRaw("update_content", { path, frontmatter: { title: "Agent edit" } });
+  assert.ok(isError(result));
+  assert.match(errText(result), /409/);
+  assert.equal(gh.files.get(path), human);
+});
+
 test("write_template refuses the name that would land in templates/parts/", async () => {
   fakeGitHub({ "data/schema.json": SCHEMA });
   const r = await handleMessage(
@@ -1165,6 +1203,36 @@ const routedSite = () => fakeGitHub({
   ]),
 });
 
+for (const [tool, args] of [
+  ["create_content_type", { name: "listings", label: "Listings", fieldsFrom: "property" }],
+  ["update_content_type", { name: "properties", label: "Listings" }],
+]) {
+  test(`${tool} preserves a concurrent schema edit`, async () => {
+    const gh = routedSite();
+    const path = "data/schema.json";
+    const original = gh.files.get(path);
+    const edited = JSON.stringify([...JSON.parse(original), { name: "other", kind: "folder", folder: "content/other" }]);
+    const fetchRepo = globalThis.fetch;
+    let submittedSha;
+    globalThis.fetch = async (url, init = {}) => {
+      if (!new URL(url).pathname.endsWith("/contents/" + path)) return fetchRepo(url, init);
+      if (init.method === "PUT") {
+        submittedSha = JSON.parse(init.body).sha;
+        if (submittedSha !== "edited") return new Response(null, { status: 409 });
+        return fetchRepo(url, init);
+      }
+      const text = gh.files.get(path);
+      gh.files.set(path, edited);
+      return Response.json({ content: b64(text), sha: text === original ? "original" : "edited" });
+    };
+    const result = await callRaw(tool, args);
+    assert.equal(submittedSha, "original");
+    assert.ok(isError(result));
+    assert.match(errText(result), /409/);
+    assert.equal(gh.files.get(path), edited);
+  });
+}
+
 test("update_content_type renames what a type is called", async () => {
   const gh = routedSite();
   const r = await callData("update_content_type", { name: "properties", label: "Listings", labelSingular: "Listing" });
@@ -1639,6 +1707,16 @@ const bodyEvent = {
   "templates/event/template.html": "<h1>{{ title }}</h1>{{{ body }}}",
   "templates/event/fields.json": JSON.stringify({ name: "event", body: true, fields: [{ name: "title", label: "Title", widget: "string" }] }),
 };
+
+test("a template deleted on staging stays missing in listings and designed-page checks", async () => {
+  const main = designedSite();
+  const staged = Object.fromEntries(Object.entries(main).filter(([path]) => !path.startsWith("templates/")));
+  fakeGitHub(staged, { main });
+  assert.deepEqual(await client().listAll("templates"), []);
+  const result = await callRaw("create_content", { collection: "pages", title: "New", frontmatter: { preset: "about" } });
+  assert.ok(isError(result));
+  assert.match(errText(result), /content-template-missing/);
+});
 
 test("a page deleted on staging is not resurrected from main by validate_site", async () => {
   const site = mixedUse(bodyEvent);

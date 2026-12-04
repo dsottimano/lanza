@@ -1,3 +1,4 @@
+import { version as cmsVersion } from "../../../package.json";
 import { beforeEach, describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import Sidebar from "./Sidebar.vue";
@@ -76,4 +77,10 @@ describe("Sidebar navigation", () => {
     expect(wrapper.text()).toContain("Retry");
   });
 
+});
+
+it('shows the running CMS build before repository pins load', () => {
+  const wrapper = mount(Sidebar, { props: defaults });
+  expect(wrapper.text()).toContain(`CMS v${cmsVersion}`);
+  wrapper.unmount();
 });

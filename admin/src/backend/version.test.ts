@@ -1,10 +1,11 @@
+import type { GitHubClient } from "./github";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   compareVersions,
   isVersion,
   fetchRegistry,
   loadVersionState,
-  setPinnedVersion,
+  stageUpdateCommand,
   updateAvailable,
   unpublishedSource,
   securityUpdateRequired,
@@ -14,7 +15,6 @@ import {
   SELF_UPDATE_SINCE,
   type VersionState,
 } from "./version";
-import type { GitHubClient } from "./github";
 
 // A tenant on `live`, with the registry offering `latest` and flooring at `critical`.
 function state(
@@ -213,41 +213,9 @@ describe("isVersion", () => {
   });
 });
 
-/** A GitHubClient that records writes instead of making them. */
-function spyClient(pkg: Record<string, unknown>) {
-  const writes: string[] = [];
-  const client = {
-    loadJson: async () => ({ data: structuredClone(pkg), sha: "sha1" }),
-    workingHead: async () => "reviewed-head",
-    commitChecked: async (head: string, files: {path: string; text: string; sha: string}[], _message: string, removals: string[]) => {
-      expect(head).toBe("reviewed-head");
-      expect(files[0]?.sha).toBe("sha1");
-      expect(JSON.parse(files[0]!.text).dependencies["lanza-site"]).toBe("0.1.10");
-      expect(removals).toEqual(["package-lock.json"]);
-      writes.push("atomic version update");
-    },
-    listCommits: async () => [],
-  } as unknown as GitHubClient;
-  return { client, writes };
-}
-
-describe("setPinnedVersion", () => {
-  const pkg = { dependencies: { "lanza-site": "0.1.5" } };
-
-  it("refuses a specifier and writes NOTHING", async () => {
-    const { client, writes } = spyClient(pkg);
-    await expect(setPinnedVersion(client, SPECIFIER_INJECTION)).rejects.toThrow(
-      /not a version number/,
-    );
-    // Not even the lockfile delete — the guard runs before any GitHub call.
-    expect(writes).toEqual([]);
-  });
-
-  it("still pins a real version", async () => {
-    const { client, writes } = spyClient(pkg);
-    await setPinnedVersion(client, "0.1.10");
-    expect(writes).toEqual(["atomic version update"]);
-  });
+it("only generates checkout commands for exact release numbers", () => {
+  expect(() => stageUpdateCommand(SPECIFIER_INJECTION)).toThrow();
+  expect(stageUpdateCommand("0.1.10")).toMatch(/ -- lanza stage-update 0\.1\.10$/);
 });
 
 describe("fetchRegistry", () => {
@@ -280,12 +248,16 @@ describe("fetchRegistry", () => {
   });
 });
 
+function packageClient(pkg: Record<string, unknown>): GitHubClient {
+  return { loadJson: async () => ({ data: pkg }) } as unknown as GitHubClient;
+}
+
 describe("a pin that is not a release reads as unmanaged", () => {
   // Matches the broker's verdictFor: a self-hoster on file:, a fork on a git URL
   // or anyone on `*` is not a site running a release. Judging them version 0 made
   // the CMS nag them and the fan-out force-rewrite their repo.
   async function stateFor(pin: string) {
-    const { client } = spyClient({ dependencies: { "lanza-site": pin } });
+    const client = packageClient({ dependencies: { "lanza-site": pin } });
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
     try {
       return await loadVersionState(client);
@@ -316,7 +288,7 @@ describe("a pin that is not a release reads as unmanaged", () => {
 // fork. The name field is what separates them.
 describe("the repo that IS lanza-site", () => {
   async function stateFor(pkg: Record<string, unknown>, latest = "0.1.11") {
-    const { client } = spyClient(pkg);
+    const client = packageClient(pkg);
     vi.stubGlobal(
       "fetch",
       async () =>

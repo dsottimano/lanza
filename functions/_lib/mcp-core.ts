@@ -823,10 +823,11 @@ export const TOOLS: ToolDef[] = [
   {
     name: "update_content",
     description:
-      'Update an existing entry on staging. Frontmatter keys you pass are merged into the existing frontmatter (others are preserved), and a NESTED object merges key by key too — sending {"slots": {"heading": "x"}} changes that one slot and leaves the rest. Pass null to remove a key. body_html, if given, replaces the body. This does not publish production. Preserve draft:true for unpublished work; changing it to false makes the entry eligible for publication and visible in staging previews. No caller-provided revision guard is available: do not use this tool concurrently with the live editor. Read the saved entry first and prefer live proposal tools for an open entry.',
+      'Update an existing entry on staging. Frontmatter keys you pass are merged into the existing frontmatter (others are preserved), and a NESTED object merges key by key too — sending {"slots": {"heading": "x"}} changes that one slot and leaves the rest. Pass null to remove a key. body_html, if given, replaces the body. This does not publish production. Preserve draft:true for unpublished work; changing it to false makes the entry eligible for publication and visible in staging previews. Pass expectedSha from read_content to protect your reviewed revision. On conflict, reread and reconcile and prefer live proposal tools for an open entry.',
     inputSchema: obj(
       {
         path: str("Repo path of the entry to update (from list_content)."),
+        expectedSha: str("Saved entry SHA returned by read_content."),
         frontmatter: {
           type: "object",
           description:
@@ -840,13 +841,16 @@ export const TOOLS: ToolDef[] = [
     run: async (args, client, site) => {
       const path = await assertEntryPath(client, String(args.path));
       const current = await client.read(path);
+      if (args.expectedSha !== undefined && args.expectedSha !== current.sha) {
+        throw new GitHubError(409, "The saved entry changed. Reread it and reconcile your edit.");
+      }
       const merged = mergeFrontmatter(current.data, (args.frontmatter as Record<string, unknown>) ?? {});
       const designed = await designedPage(client, merged, path);
       refuseDesignedBody(designed, args.body_html);
       const col = (await getCollections(client)).find((c) => path.startsWith(`${c.folder.replace(/\/+$/, "")}/`));
       recordAgentWrite(current.data, merged, richPaths(col, designed));
       const body = args.body_html !== undefined ? markAgentHtml(current.body, String(args.body_html)) : current.body;
-      const commit = await client.save(path, merged, body, `Update ${path} via MCP`);
+      const commit = await client.save(path, merged, body, `Update ${path} via MCP`, current.sha);
       return { updated: path, commit, ...stagedNote(site) };
     },
   },
@@ -1049,9 +1053,10 @@ export const TOOLS: ToolDef[] = [
     ),
     run: async (args, client, site) => {
       const name = String(args.name);
-      const raw = await client.readRaw("data/schema.json");
-      if (!raw) throw new GitHubError(404, "This site has no data/schema.json — it may not be a Lanza site.");
-      const schema = JSON.parse(raw) as unknown;
+      const file = await client.readRawFile("data/schema.json");
+      if (!file?.text) throw new GitHubError(404, "This site has no data/schema.json — it may not be a Lanza site.");
+      if (!file.sha) throw new GitHubError(502, "Could not verify the schema revision.");
+      const schema = JSON.parse(file.text) as unknown;
       if (!Array.isArray(schema)) {
         throw new GitHubError(500, "data/schema.json is not a collection array — this site's content model is malformed.");
       }
@@ -1100,7 +1105,7 @@ export const TOOLS: ToolDef[] = [
       ]);
 
       await client.ensureWorkingBranch();
-      await client.saveText("data/schema.json", `${JSON.stringify(pending, null, 2)}\n`, `Update content type ${name} via MCP`);
+      await client.saveText("data/schema.json", `${JSON.stringify(pending, null, 2)}\n`, `Update content type ${name} via MCP`, file.sha);
 
       const route = updated.route as { base?: string } | undefined;
       return {
@@ -1205,9 +1210,10 @@ export const TOOLS: ToolDef[] = [
         );
       }
 
-      const raw = await client.readRaw("data/schema.json");
-      if (!raw) throw new GitHubError(404, "This site has no data/schema.json — it may not be a Lanza site.");
-      const schema = JSON.parse(raw) as unknown;
+      const file = await client.readRawFile("data/schema.json");
+      if (!file?.text) throw new GitHubError(404, "This site has no data/schema.json — it may not be a Lanza site.");
+      if (!file.sha) throw new GitHubError(502, "Could not verify the schema revision.");
+      const schema = JSON.parse(file.text) as unknown;
       if (!Array.isArray(schema)) {
         throw new GitHubError(500, "data/schema.json is not a collection array — this site's content model is malformed.");
       }
@@ -1265,6 +1271,7 @@ export const TOOLS: ToolDef[] = [
         "data/schema.json",
         `${JSON.stringify(pending, null, 2)}\n`,
         `Add content type ${name} via MCP`,
+        file.sha,
       );
 
       return {

@@ -1,35 +1,29 @@
 <script setup lang="ts">
+import { version as cmsVersion } from "../../../package.json";
 import SettingsHeader from "./SettingsHeader.vue";
-// Settings → Software. Which version of the site software this tenant runs, and
-// the one-click move to another one. The whole update mechanism is the pinned
-// version in the tenant's package.json (see backend/version.ts) — this pane reads
-// it, compares against the npm registry, and writes a new pin.
-//
-// Updates are staged. The existing publish screen reviews the complete draft
-// before changing production.
 import { ref, computed, onMounted } from "vue";
 import { GitHubClient } from "../backend/github";
 import {
   loadVersionState,
   versionState,
-  setPinnedVersion,
+  stageUpdateCommand,
+  strandsOwner,
   updateAvailable,
   unpublishedSource,
   securityUpdateRequired,
-  compareVersions,
-  strandsOwner,
   isUnsafeVersion,
   type VersionState,
 } from "../backend/version";
-import { reportError, clearError } from "../errors";
-import { refreshPending } from "./staging";
+import { reportError } from "../errors";
 
 const props = defineProps<{ client: GitHubClient }>();
 const emit = defineEmits<{ (e: "back"): void }>();
 
 const loading = ref(true);
-const busy = ref<string | null>(null); // version currently being applied
-const doneMsg = ref<string | null>(null);
+const requesting = ref(false);
+const actionsUrl = ref("");
+const updateIssue = ref("");
+const selectedVersion = ref<string | null>(null);
 const state = ref<VersionState | null>(null);
 const loadFailed = ref(false);
 
@@ -60,35 +54,34 @@ async function refresh() {
   }
 }
 
-async function apply(version: string) {
-  if (busy.value || loading.value || loadFailed.value || !state.value) return;
-  // Belt and braces: the button for an unsafe version isn't rendered, so reaching
-  // here means something else called it. Refuse rather than write a known-bad pin.
-  if (state.value && isUnsafeVersion(version, state.value)) return;
-  // Going back far enough removes this screen, and with it the way to come back.
-  // Say so plainly before doing it, not after.
-  if (
-    strandsOwner(version) &&
-    !confirm(
-      `Version ${version} doesn't include this Software screen.\n\n` +
-        `If you switch to it, coming back means editing package.json in your ` +
-        `GitHub repository by hand. Continue?`,
-    )
-  ) {
-    return;
-  }
-  busy.value = version;
-  doneMsg.value = null;
-  clearError();
+async function prepare(version: string) {
+  if (requesting.value || !state.value || isUnsafeVersion(version, state.value)) return;
+  if (strandsOwner(version) && !window.confirm("This release predates the Software screen. Continue with a verified downgrade?")) return;
+  requesting.value = true;
+  actionsUrl.value = "";
+  updateIssue.value = "";
+  selectedVersion.value = version;
   try {
-    await setPinnedVersion(props.client, version);
-    doneMsg.value = `Version ${version} is saved to drafts. Review and publish to apply it to your site.`;
-    await refresh();
-    await refreshPending(props.client);
-  } catch (e) {
-    reportError(e, `Couldn't switch to ${version}.`);
+    const endpoint = "/admin/api/software-update";
+    const capability = await fetch(endpoint, { cache: "no-store" });
+    // Older deployments and local development may serve HTML for unknown routes.
+    if ([403, 404].includes(capability.status) || !capability.headers.get("content-type")?.includes("application/json")) return;
+    if (!capability.ok) throw new Error("Could not check the tenant’s update workflow.");
+    const status = await capability.json();
+    if (!status.available || version.includes("-")) return;
+    const response = await fetch(endpoint, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version }),
+    });
+    const result = await response.json();
+    if (response.status !== 202) {
+      throw new Error(result.error ?? "The verification workflow could not be requested.");
+    }
+    actionsUrl.value = result.actionsUrl;
+  } catch (error) {
+    updateIssue.value = error instanceof Error ? error.message : "Could not request verification.";
   } finally {
-    busy.value = null;
+    requesting.value = false;
   }
 }
 
@@ -109,12 +102,12 @@ onMounted(refresh);
     <SettingsHeader title="Software" @back="$emit('back')">
       <template #actions>
         <button
-          v-if="hasUpdate && state?.registry"
+          v-if="hasUpdate && state?.registry && !isUnsafeVersion(state.registry.latest, state)"
           class="btn btn-primary"
-          :disabled="!!busy || loading || loadFailed"
-          @click="apply(state.registry.latest)"
+          :disabled="requesting || loading || loadFailed"
+          @click="prepare(state.registry.latest)"
         >
-          {{ busy ? "Updating…" : `Stage ${state.registry.latest}` }}
+          Prepare {{ state.registry.latest }}
         </button>
       </template>
       <template #description><p>
@@ -124,9 +117,20 @@ onMounted(refresh);
     </SettingsHeader>
 
     <main class="settings-body">
-      <p v-if="doneMsg" class="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-        {{ doneMsg }}
-      </p>
+      <p class="mb-4 text-sm text-zinc-600">Running CMS version <span class="font-mono">{{ cmsVersion }}</span></p>
+      <section v-if="selectedVersion" class="card mb-4 p-6" aria-live="polite">
+        <h2 class="font-semibold">Verify version {{ selectedVersion }}</h2>
+        <p v-if="requesting">Requesting verification…</p>
+        <p v-else-if="actionsUrl" role="status">Verification requested. The workflow stages the update after a successful build.
+          <a class="underline" :href="actionsUrl" target="_blank" rel="noopener noreferrer">View build progress and any errors</a>
+        </p>
+        <template v-else>
+          <p v-if="updateIssue" role="alert">{{ updateIssue }}</p>
+          <p class="my-2 text-sm">Run this command in your site’s Git checkout, or give it to the teammate who manages your site. It builds a temporary copy of the current drafts and stages the pin and lockfile together after success. Build errors appear in the terminal.</p>
+          <code class="block select-all break-words">{{ stageUpdateCommand(selectedVersion) }}</code>
+        </template>
+        <button class="btn btn-ghost mt-3" @click="refresh">Refresh branch pins</button>
+      </section>
 
       <p v-if="loading" class="text-sm text-zinc-500">Checking your version…</p>
 
@@ -138,7 +142,7 @@ onMounted(refresh);
       <!-- This repo IS lanza-site. Checked before `unmanaged`, which it would
            otherwise match: a source repo holds no pin either. -->
       <div v-else-if="source" class="card p-6">
-        <p class="text-sm text-zinc-600">This site runs its own source</p>
+        <p class="text-sm text-zinc-600">Repository source version</p>
         <p class="font-mono text-2xl text-zinc-900">{{ source }}</p>
         <p class="mt-3 text-sm text-zinc-600">
           This repository <strong>is</strong> Lanza — releases are published from here, so there is
@@ -166,33 +170,32 @@ onMounted(refresh);
         <p class="mb-2 text-sm font-medium text-zinc-900">Updates aren't available for this site</p>
         <p class="text-sm text-zinc-600">
           It was created before Lanza shipped its code as a package, so it holds its own copy and
-          can't be updated from here. Newer sites track a version and update in one click.
+          can't be updated from here. Newer sites track a package version.
         </p>
       </div>
 
       <template v-else>
         <a v-if="stagedOnly" href="#/publish" class="btn btn-primary mb-4">Review &amp; publish</a>
         <div class="card mb-4 p-6">
-          <p class="text-sm text-zinc-600">{{ stagedOnly ? "Version selected for drafts" : "Published version" }}</p>
-          <p class="font-mono text-2xl text-zinc-900">{{ current ?? "unknown" }}</p>
+          <p class="text-sm text-zinc-600">Production branch pin</p>
+          <p class="font-mono text-2xl text-zinc-900">{{ state?.live ?? "unknown" }}</p>
 
-          <p v-if="stagedOnly" class="mt-3 text-sm text-amber-700">
-            Version {{ state?.staged }} is chosen but not published yet — your live site is still
-            on {{ state?.live }}.
+          <p v-if="state?.staged && state.staged !== state.live" class="mt-3 text-sm text-amber-700">
+            Draft branch pin <span class="font-mono">{{ state.staged }}</span>
           </p>
 
           <p v-if="state?.offline" class="mt-3 text-sm text-zinc-500">
             Couldn't reach the package registry, so newer versions can't be checked right now.
           </p>
-          <p v-else-if="!hasUpdate" class="mt-3 text-sm text-emerald-700">
-            This is the latest version.
+          <p v-else-if="current && current === state?.registry?.latest" class="mt-3 text-sm text-emerald-700">
+            The selected pin matches the latest release.
           </p>
         </div>
 
         <div v-if="insecure" class="card mb-4 border-red-200 bg-red-50 p-6">
           <p class="mb-1 text-sm font-medium text-red-900">A security update is available</p>
           <p class="text-sm text-red-800">
-            Your version is older than the oldest one still considered safe. Update as soon as you
+            The selected pin is older than the oldest one still considered safe. Update as soon as you
             can. Publishing stays blocked while the selected version is below the security floor.
           </p>
         </div>
@@ -202,7 +205,7 @@ onMounted(refresh);
             Version {{ state?.registry?.latest }} is available
           </p>
           <p class="text-sm text-zinc-600">
-            Updating saves the version to drafts. Review all pending changes before publishing.
+            Prepare the update to check it against your current drafts before staging it.
           </p>
         </div>
 
@@ -228,16 +231,10 @@ onMounted(refresh);
               <button
                 v-else
                 class="btn btn-ghost text-xs"
-                :disabled="!!busy || loading || loadFailed"
-                @click="apply(r.version)"
+                :disabled="requesting || loading || loadFailed"
+                @click="prepare(r.version)"
               >
-                {{
-                  busy === r.version
-                    ? "Switching…"
-                    : compareVersions(r.version, current ?? "0.0.0") > 0
-                      ? "Stage update"
-                      : "Stage this version"
-                }}
+                Prepare update
               </button>
             </li>
           </ul>

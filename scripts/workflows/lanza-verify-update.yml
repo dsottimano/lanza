@@ -1,0 +1,306 @@
+name: Verify Lanza update
+run-name: Verify lanza-site ${{ github.event.client_payload.version }} at ${{ github.event.client_payload.stagingSha }}
+on:
+  repository_dispatch:
+    types: [lanza-verify-update]
+
+permissions: {}
+env:
+  VERSION: ${{ github.event.client_payload.version }}
+  BASE: ${{ github.event.client_payload.stagingSha }}
+  NODE_VERSION: 22.23.4
+
+jobs:
+  prepare:
+    if: github.event.repository.default_branch == 'main'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      lock: ${{ steps.resolve.outputs.lock }}
+      digest: ${{ steps.resolve.outputs.digest }}
+    steps:
+      - &authorize
+        name: Authorize dispatch sender and rerun actor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import base64, json, os, re, subprocess
+          from pathlib import Path
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def api(path):
+              repo = os.environ["GITHUB_REPOSITORY"]
+              return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"]))
+
+          def sha(value):
+              require(isinstance(value, str) and re.fullmatch("[a-f0-9]{40}", value), "Invalid Git object ID.")
+              return value
+
+          def policy_head():
+              ref = api("git/ref/heads/lanza-access")
+              require(ref["ref"] == "refs/heads/lanza-access" and ref["object"]["type"] == "commit",
+                      "Invalid People policy ref.")
+              return sha(ref["object"]["sha"])
+
+          def policy_admins(revision):
+              commit = api("git/commits/" + revision)
+              require(commit["sha"] == revision, "Invalid People policy commit.")
+              tree = api("git/trees/" + sha(commit["tree"]["sha"]))
+              require(tree["truncated"] is False and tree["sha"] == commit["tree"]["sha"], "Invalid policy tree.")
+              entries = [item for item in tree["tree"] if item["path"] == "policy.json"]
+              require(len(entries) == 1 and entries[0]["type"] == "blob" and entries[0]["mode"] == "100644"
+                      and 0 < entries[0]["size"] <= 6144, "Missing or invalid policy.json.")
+              oid = sha(entries[0]["sha"])
+              blob = api("git/blobs/" + oid)
+              require(blob["sha"] == oid and blob["encoding"] == "base64" and len(blob["content"]) <= 8192,
+                      "Invalid policy blob.")
+              policy = json.loads(base64.b64decode("".join(blob["content"].split()), validate=True))
+              require(type(policy.get("version")) is int and policy["version"] == 1, "Unsupported People policy.")
+              admins = policy.get("admins")
+              require(isinstance(admins, list) and len(admins) <= 50 and all(
+                  isinstance(login, str) and re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?", login)
+                  and "--" not in login for login in admins), "Invalid People administrator list.")
+              return {login.lower() for login in admins}
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          sender = event["sender"]["login"]
+          require(event["sender"]["type"] == "User" and event["repository"]["default_branch"] == "main"
+                  and sender == os.environ["GITHUB_ACTOR"], "Invalid dispatch identity.")
+          delegates = set()
+          for actor in {sender, os.environ["GITHUB_TRIGGERING_ACTOR"]}:
+              require(re.fullmatch(r"[A-Za-z0-9_-]+", actor), "Invalid GitHub actor.")
+              permission = api(f"collaborators/{actor}/permission")["permission"]
+              if permission != "admin":
+                  require(permission in ("write", "maintain"), "Repository write permission required.")
+                  delegates.add(actor.lower())
+          if delegates:
+              revision = policy_head()
+              require(delegates <= policy_admins(revision), "Actor missing from current People policy.")
+              require(policy_head() == revision, "People policy changed during authorization.")
+          PYTHON
+      - &base
+        name: Read regular root files from the reviewed staging commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          jq -e '(.client_payload | keys == ["stagingSha","version"]) and
+            (.client_payload | all(.[]; type == "string"))' "$GITHUB_EVENT_PATH" >/dev/null
+          repo="repos/$GITHUB_REPOSITORY"
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(gh api "$repo" --jq .default_branch)" = main
+          test "$(gh api "$repo/git/ref/heads/staging" --jq .object.sha)" = "$BASE" || { echo "Staging changed. Request a fresh update."; exit 1; }
+          tree=$(gh api "$repo/git/commits/$BASE" --jq .tree.sha)
+          gh api "$repo/git/trees/$tree" > tree.json
+          jq -e '(.truncated == false) and all(.tree[]; .path != "npm-shrinkwrap.json")' tree.json >/dev/null
+          for path in package.json package-lock.json; do
+            if [[ "$path" == package-lock.json ]] && jq -e 'all(.tree[]; .path != "package-lock.json")' tree.json >/dev/null; then
+              continue
+            fi
+            blob=$(jq -er --arg p "$path" '.tree[] | select(.path==$p and .mode=="100644" and .type=="blob" and .size<=2000000) | .sha' tree.json)
+            gh api "$repo/git/blobs/$blob" --jq .content | base64 -d > "$path"
+          done
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          def metadata(path):
+              with urllib.request.urlopen("https://registry.npmjs.org/" + path, timeout=20) as response:
+                  return json.load(response)
+          floor = metadata("-/package/lanza-site/dist-tags")["critical"]
+          assert re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", floor)
+          assert tuple(map(int, version.split("."))) >= tuple(map(int, floor.split("."))), "Below critical floor"
+          release = metadata("lanza-site/" + version)
+          assert release["name"] == "lanza-site" and release["version"] == version
+          assert release["dist"]["tarball"] == f"https://registry.npmjs.org/lanza-site/-/lanza-site-{version}.tgz"
+          Path("integrity").write_text(release["dist"]["integrity"])
+          p = Path("package.json")
+          pkg = json.loads(p.read_bytes())
+          assert pkg["dependencies"]["lanza-site"] and pkg["scripts"]["build"]
+          assert not any(pkg.get(k) for k in ("workspaces", "overrides", "bundledDependencies", "bundleDependencies"))
+          # The resolver supports registry dependencies only. Keep tenant paths,
+          # alternate tarballs and Git transports out of its working directory.
+          def registry_specs(item):
+              for group in ("dependencies", "optionalDependencies", "peerDependencies", "devDependencies"):
+                  for spec in item.get(group, {}).values():
+                      assert re.fullmatch(r"[A-Za-z0-9.*+^~<>=| -]+", spec), "Registry dependencies required"
+          registry_specs(pkg)
+          old_lock = Path("package-lock.json")
+          if old_lock.exists():
+              old = json.loads(old_lock.read_bytes())
+              assert old["lockfileVersion"] == 3
+              for key, item in old["packages"].items():
+                  assert not item.get("link")
+                  assert not key or re.fullmatch(r"(node_modules/(?:@[\w.-]+/)?[\w.-]+/)*node_modules/(?:@[\w.-]+/)?[\w.-]+", key)
+                  assert all(part not in (".", "..") for part in key.split("/"))
+                  if "resolved" in item:
+                      assert item["resolved"].startswith("https://registry.npmjs.org/")
+                  registry_specs(item)
+          pkg["dependencies"]["lanza-site"] = os.environ["VERSION"]
+          p.write_text(json.dumps(pkg, ensure_ascii=False, indent=2) + "\n")
+          PY
+      - &node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          package-manager-cache: false
+          node-version: ${{ env.NODE_VERSION }}
+      - id: resolve
+        name: Resolve in isolation from staging scripts and npm configuration
+        env:
+          GIT_ALLOW_PROTOCOL: ''
+          npm_config_registry: https://registry.npmjs.org/
+        run: |
+          set -eu
+          cp package.json expected.json
+          npm install --package-lock-only --ignore-scripts --engine-strict --no-audit --no-fund
+          cmp expected.json package.json
+          # Older npm lockfiles may omit registry URLs and integrity.
+          # Bind the tested package bytes to the published release explicitly.
+          node --input-type=module <<'JS'
+          import fs from "node:fs";
+          const lock = JSON.parse(fs.readFileSync("package-lock.json"));
+          const pkg = lock.packages["node_modules/lanza-site"];
+          const integrity = fs.readFileSync("integrity", "utf8");
+          if (pkg.integrity && pkg.integrity !== integrity) throw Error("Lanza integrity mismatch");
+          pkg.integrity = integrity;
+          fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+          JS
+          python3 - <<'PY'
+          import base64, gzip, hashlib, json, os
+          from pathlib import Path
+          raw = Path("package-lock.json").read_bytes()
+          lock = json.loads(raw)
+          version = os.environ["VERSION"]
+          assert lock["lockfileVersion"] == 3
+          assert lock["packages"][""]["dependencies"] == json.loads(Path("package.json").read_bytes())["dependencies"]
+          lanza = lock["packages"]["node_modules/lanza-site"]
+          assert lanza["version"] == version and not lanza.get("link")
+          assert lanza.get("resolved") in (None, f"https://registry.npmjs.org/lanza-site/-/lanza-site-{version}.tgz")
+          encoded = base64.b64encode(gzip.compress(raw, mtime=0)).decode()
+          assert len(raw) <= 2000000 and len(encoded) <= 90000, "Lock exceeds verified update size limit"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("lock=" + encoded, file=out)
+              print("digest=" + hashlib.sha256(raw).hexdigest(), file=out)
+          PY
+
+  build:
+    needs: prepare
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - *authorize
+      - *base
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.BASE }}
+          path: tenant
+          persist-credentials: false
+      - *node
+      - &lock
+        name: Validate the prepared lock and requested dependency
+        env:
+          LOCK: ${{ needs.prepare.outputs.lock }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, hashlib, io, json, os
+          from pathlib import Path
+          with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(os.environ["LOCK"], validate=True))) as stream:
+              raw = stream.read(2000001)
+          assert len(raw) <= 2000000 and hashlib.sha256(raw).hexdigest() == os.environ["DIGEST"]
+          lock = json.loads(raw)
+          pkg = json.loads(Path("package.json").read_bytes())
+          root = lock["packages"][""]
+          for field in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+              assert root.get(field, {}) == pkg.get(field, {})
+          assert lock["lockfileVersion"] == 3
+          version = os.environ["VERSION"]
+          assert pkg["dependencies"]["lanza-site"] == lock["packages"]["node_modules/lanza-site"]["version"] == version
+          lanza = lock["packages"]["node_modules/lanza-site"]
+          assert not lanza.get("link") and lanza["integrity"] == Path("integrity").read_text()
+          assert lanza.get("resolved") in (None, f"https://registry.npmjs.org/lanza-site/-/lanza-site-{version}.tgz")
+          # With an existing lock, npm may only change the Lanza dependency tree.
+          path = Path("package-lock.json")
+          if path.exists():
+              old = json.loads(path.read_bytes())
+              assert old["lockfileVersion"] == 3
+              def reachable(packages):
+                  pending = ["node_modules/lanza-site"]
+                  seen = set()
+                  while pending:
+                      key = pending.pop()
+                      if key in seen or key not in packages:
+                          continue
+                      seen.add(key)
+                      item = packages[key]
+                      for group in ("dependencies", "optionalDependencies", "peerDependencies"):
+                          for name in item.get(group, {}):
+                              parent = key
+                              while True:
+                                  candidate = (parent + "/" if parent else "") + "node_modules/" + name
+                                  if candidate in packages:
+                                      pending.append(candidate)
+                                      break
+                                  if not parent:
+                                      break
+                                  parent = parent.rpartition("node_modules/")[0].rstrip("/")
+                  return seen
+              before, after = old["packages"], lock["packages"]
+              allowed = reachable(before) | reachable(after)
+              for key in (before.keys() | after.keys()) - allowed - {""}:
+                  assert before.get(key) == after.get(key), f"Unrelated lock change: {key}"
+              # Preserve root metadata too, including dependency declarations.
+              before[""]["dependencies"]["lanza-site"] = version
+              assert before[""] == after[""]
+              assert {k:v for k,v in old.items() if k != "packages"} == {
+                  k:v for k,v in lock.items() if k != "packages"}
+          path.write_bytes(raw)
+          PY
+      - name: Clean install and build the candidate
+        working-directory: tenant
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$BASE"
+          cp ../package{,-lock}.json .
+          npm ci --ignore-scripts --engine-strict --no-audit --no-fund
+          node -e 'if (require("./node_modules/lanza-site/package.json").version !== process.env.VERSION) process.exit(1)'
+          npm run --if-present check:site
+          npm run build
+
+  stage:
+    needs: [prepare, build]
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - *authorize
+      - *base
+      - *lock
+      - name: Commit exactly the verified manifest and lock if staging still matches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess
+          from pathlib import Path
+          files = [{"path": p, "contents": base64.b64encode(Path(p).read_bytes()).decode()}
+                   for p in ("package.json", "package-lock.json")]
+          mutation = """mutation($input: CreateCommitOnBranchInput!) {
+            createCommitOnBranch(input: $input) {commit {oid url}}
+          }"""
+          data = {"branch": {"repositoryNameWithOwner": os.environ["GITHUB_REPOSITORY"], "branchName": "staging"},
+                  "expectedHeadOid": os.environ["BASE"], "fileChanges": {"additions": files},
+                  "message": {"headline": "Verify lanza-site " + os.environ["VERSION"]}}
+          subprocess.run(["gh", "api", "graphql", "--input", "-"], check=True,
+                         input=json.dumps({"query": mutation, "variables": {"input": data}}).encode())
+          PY

@@ -32,8 +32,18 @@ function run(cmd, args) {
 }
 
 const mode = process.argv[2];
+if (mode === "stage-update") {
+  try {
+    const { stageUpdate } = await import("../scripts/stage-update.mjs");
+    stageUpdate(process.argv[3]);
+  } catch (error) {
+    console.error(`lanza: ${error.message}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 if (mode !== "build" && mode !== "dev") {
-  console.error("usage: lanza <build|dev>");
+  console.error("usage: lanza build | dev | stage-update <version>");
   process.exit(2);
 }
 

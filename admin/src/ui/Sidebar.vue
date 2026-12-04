@@ -5,14 +5,9 @@ import { computed, reactive, watch } from "vue";
 import { COLLECTIONS, type FolderCollection, type FileEntry } from "../schema";
 import { versionState, updateAvailable, securityUpdateRequired } from "../backend/version";
 import { access } from "../backend/access";
+import { version as cmsVersion } from "../../../package.json";
 import SidebarIcon from "./SidebarIcon.vue";
 
-// The running version sits in the footer permanently: "what am I on" should never
-// require hunting for a panel. It turns into a prompt only when there's something
-// to do about it.
-const runningVersion = computed(
-  () => versionState.value?.staged ?? versionState.value?.live ?? null,
-);
 const hasUpdate = computed(() => (versionState.value ? updateAvailable(versionState.value) : false));
 const insecure = computed(() =>
   versionState.value ? securityUpdateRequired(versionState.value) : false,
@@ -359,11 +354,11 @@ const itemActive = "nav-item--active";
       </a>
 
       <button
-        v-if="runningVersion && isOwner"
+        v-if="isOwner"
         class="mt-1 flex items-center gap-1.5 px-2 py-1 text-left text-xs text-zinc-500 transition hover:text-zinc-900"
         @click="emit('updates')"
       >
-        <span class="font-mono">v{{ runningVersion }}</span>
+        <span class="font-mono">CMS v{{ cmsVersion }}</span>
         <span
           v-if="insecure"
           class="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800"

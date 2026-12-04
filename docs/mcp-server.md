@@ -51,10 +51,14 @@ Save writes staging, and Publish is a separate reviewed action. Reread context
 following typing, navigation or a rejected stale proposal. Do not silently switch
 to remote writes when a live proposal is unavailable or declined.
 
-Remote `update_content` currently has no caller-supplied expected revision. A fresh
-read helps preserve content but cannot eliminate a concurrent overwrite. Take turns
-with the human when using that route; avoid remotely replacing an open editor's
-body. Inspect the schema, locale and actual path and preserve unrelated values.
+For remote edits, pass the `sha` from `read_content` as `update_content.expectedSha`.
+If the saved entry has changed, reread it and reconcile the proposed edit. Clients
+that omit the optional SHA still receive conflict protection during the merge and
+save. Unsaved browser edits are visible only through the live editor. Template
+and schema checks read staging whenever that branch exists, including its deletions.
+
+Tenant software upgrades use the CMS Software screen or its verified checkout
+command. Remote MCP content tools do not install packages or start upgrade jobs.
 
 New unpublished articles must explicitly set `frontmatter.draft: true` because
 `create_content` defaults to false. Preserve that flag while developing the article.

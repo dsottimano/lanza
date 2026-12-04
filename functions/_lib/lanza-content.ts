@@ -261,34 +261,40 @@ export class ContentClient {
       .map((i) => i.path);
   }
 
+  private reviewBranch?: Promise<string>;
+
+  private async resolveReviewBranch(): Promise<string> {
+    const res = await this.gh(`git/ref/heads/${WORKING_BRANCH}`);
+    if (!res.ok && res.status !== 404) throw await this.fail(res, "check the staging branch");
+    await res.body?.cancel();
+    return res.ok ? WORKING_BRANCH : BRANCH;
+  }
+
+  private reviewRef(): Promise<string> {
+    return this.reviewBranch ??= this.resolveReviewBranch();
+  }
+
   // Every immediate child of `dir`, with its type — directories included.
   // `list()` above filters to .md files, which is right for entries and useless for
   // the site system: validating templates means enumerating templates/<name>/ DIRS.
-  // Falls back to main like readRaw, because templates/ may not have been touched on
-  // staging. Missing dir on both → [].
   async listAll(dir: string): Promise<Array<{ type: string; name: string; path: string }>> {
-    for (const ref of [WORKING_BRANCH, BRANCH]) {
-      const res = await this.gh(`contents/${encodePath(dir)}?ref=${ref}`);
-      if (res.ok) {
-        const items = (await res.json()) as unknown;
-        // A file (not a directory) comes back as an object, not an array.
-        return Array.isArray(items) ? (items as Array<{ type: string; name: string; path: string }>) : [];
-      }
-      if (res.status !== 404) throw await this.fail(res, `list ${dir}`);
-    }
-    return [];
+    const ref = await this.reviewRef();
+    const res = await this.gh(`contents/${encodePath(dir)}?ref=${ref}`);
+    if (res.status === 404) return [];
+    if (!res.ok) throw await this.fail(res, `list ${dir}`);
+    const items = await res.json();
+    return Array.isArray(items) ? items : [];
   }
 
   /**
    * Which template each page under `folder` selects as its preset, from ONE branch:
    * staging, or main only while staging does not exist. A file missing from staging is
-   * deleted there, never read from main. Costs one tree request (two when staging is
-   * absent) plus at most `maxReads` file reads; `complete: false` when pages went unread.
+   * deleted there, never read from main.
+   * At most `maxReads` pages are inspected; `complete: false` when pages went unread.
    */
   async pagePresets(folder: string, maxReads: number): Promise<{ uses: Map<string, string[]>; complete: boolean }> {
-    let ref = WORKING_BRANCH;
-    let res = await this.gh(`git/trees/${ref}?recursive=1`);
-    if (res.status === 404) { await res.body?.cancel(); ref = BRANCH; res = await this.gh(`git/trees/${ref}?recursive=1`); }
+    const ref = await this.reviewRef();
+    const res = await this.gh(`git/trees/${ref}?recursive=1`);
     if (!res.ok) throw await this.fail(res, "list pages");
     const tree = (await res.json()) as { tree?: Array<{ path: string; type: string }>; truncated?: boolean };
     const files = (tree.tree ?? []).filter((i) => i.type === "blob" && i.path.startsWith(`${folder}/`) && i.path.endsWith(".md")).map((i) => i.path);
@@ -311,18 +317,17 @@ export class ContentClient {
     return { path, sha: file.sha, data, body };
   }
 
-  // Read a raw text file (e.g. data/schema.json) from staging, falling back to main
-  // if it hasn't been touched on staging yet. Null if it exists on neither.
   async readRaw(path: string): Promise<string | null> {
-    for (const ref of [WORKING_BRANCH, BRANCH]) {
-      const res = await this.gh(`contents/${encodePath(path)}?ref=${ref}`);
-      if (res.ok) {
-        const file = (await res.json()) as { content: string };
-        return decodeBase64(file.content);
-      }
-      if (res.status !== 404) throw await this.fail(res, `read ${path}`);
-    }
-    return null;
+    return (await this.readRawFile(path))?.text ?? null;
+  }
+
+  async readRawFile(path: string): Promise<{ text: string; sha: string } | null> {
+    const ref = await this.reviewRef();
+    const res = await this.gh(`contents/${encodePath(path)}?ref=${ref}`);
+    if (res.status === 404) return null;
+    if (!res.ok) throw await this.fail(res, `read ${path}`);
+    const file = (await res.json()) as { content: string; sha: string };
+    return { text: decodeBase64(file.content), sha: file.sha };
   }
 
   // Does this path already exist on staging? Lets create_content refuse to
@@ -365,14 +370,14 @@ export class ContentClient {
   // Write a raw text file to staging. `save()` above serializes frontmatter + body for
   // a .md entry; a template.html or a fields.json is neither, and round-tripping one
   // through the frontmatter serializer would corrupt it.
-  async saveText(path: string, text: string, message: string): Promise<string> {
+  async saveText(path: string, text: string, message: string, knownSha?: string): Promise<string> {
     const res = await this.gh(`contents/${encodePath(path)}`, {
       method: "PUT",
       body: JSON.stringify({
         message,
         content: encodeBase64(text),
         branch: WORKING_BRANCH,
-        sha: await this.currentSha(path),
+        sha: knownSha ?? await this.currentSha(path),
       }),
     });
     if (!res.ok) throw await this.fail(res, `save ${path}`);

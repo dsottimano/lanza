@@ -136,6 +136,14 @@ tool or arbitrary branch argument is exposed. Site administration still includes
 publishing, settings, software updates, private requests, Research and agent tools;
 Cloudflare hosting remains restricted to native GitHub administrators.
 
+Verified software updates use a separate same-origin endpoint. It accepts a release
+number, checks the current site administrator and registry floor, and dispatches
+the tenant's verification workflow with the staging revision it read. The workflow
+authorizes the sender independently, builds with read-only repository permissions,
+and commits the tested manifest and lockfile against the expected staging SHA.
+The final job executes no tenant code. Legacy runtime-only co-admin grants use the
+checkout command until migrated through People. See [workflow setup](verified-update-workflow.md).
+
 This is a CMS authorization boundary, **not an owner-only GitHub branch guarantee**.
 GitHub writers can edit repository files directly, including this policy, unless
 GitHub branch rules restrict them. This intentionally replaces hosting-only grant
