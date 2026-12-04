@@ -168,7 +168,7 @@ const { data, loading, loadFailed, saving, deleting, deleteEntry, saveError, sav
   restore: (body, restoredSlug) => {
     slug.value = restoredSlug;
     bodyHtml.value = body;
-    editorRef.value?.editor?.commands.setContent(body);
+    editorRef.value?.setHTML(body);
   },
   onLoaded: (body, isNew) => {
     if (isNew) {
@@ -425,7 +425,7 @@ const review = useEntryReview({
     bodyHtml.value = html;
     // The canvas is a live TipTap instance when it is mounted; setting the ref alone
     // would leave the editor showing the text it just replaced.
-    editorRef.value?.editor?.commands.setContent(html);
+    editorRef.value?.setHTML(html);
   },
   markDirty,
 });

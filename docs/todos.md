@@ -1,3 +1,9 @@
+# December 4 editor and agent connection handoff
+
+Prepared 0.1.37 locally on `fix/verified-updates-and-draft-integrity`. The CMS header exposes the existing agent connection panel to authorized administrators in regular and focus views. Custom bodies can be edited as text passages or HTML source with a sandboxed structural preview.
+
+670 server/script tests and 683 CMS tests passed. A separate local editor regression opened the saved DefineMG traffic article, edited a heading and reopened the result, checking exact source equality outside the heading and all ten chart attributes. Shared site validation passed with zero warnings. Astro reported 99 hints. The shared build generated 15 pages. The packed CMS built 39 pages in an isolated DefineMG staging checkout with four existing template script warnings. Authenticated browser editing and deployment are unverified. npm latest and the onboarding template pin are 0.1.36. Publication, template update and the DefineMG upgrade are pending.
+
 # Security and upgrade review — December 3, 2026
 
 Released 0.1.36 on December 4 from source commit `ae2bf8c` on `fix/verified-updates-and-draft-integrity`.

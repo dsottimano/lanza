@@ -27,10 +27,19 @@ describe("preserving agent-written content", () => {
     expect(dom.querySelector('[data-testimonial] blockquote')?.textContent).toBe('Quote oneQuote two');
     w.unmount();
   });
-  it("refuses to save unsupported markup instead of silently deleting it", async () => {
-    const w = await open('<p>Introduction</p><video src="/clip.mp4"></video>');
-    expect(w.emitted('invalid')).toHaveLength(1);
-    expect(() => w.vm.getHTML()).toThrow('cannot preserve');
+  it("edits surrounding prose without rewriting custom HTML", async () => {
+    const chart = '<figure data-chart="traffic"><canvas></canvas></figure>';
+    const w = await open('<section><p>Introduction</p>' + chart + '</section>');
+    const field = w.get('[contenteditable="plaintext-only"]');
+    (field.element as HTMLElement).innerText = 'Edited & saved';
+    await field.trigger('input');
+    expect(w.vm.getHTML()).toBe('<section><p>Edited &amp; saved</p>' + chart + '</section>');
+    await w.get('button').trigger('click');
+    const updated = w.vm.getHTML().replace('traffic', 'search');
+    await w.get('textarea').setValue(updated);
+    const reopened = await open(w.vm.getHTML());
+    expect(reopened.vm.getHTML()).toBe(updated);
+    reopened.unmount();
     w.unmount();
   });
   it("formats Markdown containing inline HTML and autolinks", () => {

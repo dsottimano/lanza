@@ -10,6 +10,6 @@ export function looksLikeHtml(body: string): boolean {
 export function toEditorHtml(body: string): string {
   const trimmed = body.trim();
   if (!trimmed) return "<p></p>";
-  if (looksLikeHtml(trimmed)) return trimmed;
+  if (looksLikeHtml(trimmed) || trimmed.startsWith("<!--")) return body;
   return marked.parse(trimmed, { async: false, gfm: true }) as string;
 }
