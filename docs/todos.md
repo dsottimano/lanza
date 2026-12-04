@@ -1,6 +1,6 @@
 # Security and upgrade review — December 3, 2026
 
-Prepared 0.1.36 locally at source commit `ae2bf8c` on `fix/verified-updates-and-draft-integrity`.
+Released 0.1.36 on December 4 from source commit `ae2bf8c` on `fix/verified-updates-and-draft-integrity`.
 Entry and content-type writes use the revisions they read. Schema and template checks honor staging deletions.
 Software distinguishes the running CMS build from both Git pins. Verified updates test the candidate
 and lockfile before advancing staging. Tenant setup and supported Node versions are in
@@ -15,9 +15,18 @@ baseline. Empty collection and bundle-size warnings remain. The old incompatible
 snapshot failed verification with its original 20 errors and the test staging tip stayed intact.
 
 The workflow passed local authorization, validation and build exercises. Hosted GitHub dispatch,
-a real tenant workflow write and authenticated browser verification are pending. npm latest and
-the remote onboarding template still pin 0.1.35. Next action is owner approval to publish
-0.1.36 and update the onboarding pin. Existing tenants require a separate reviewed upgrade.
+a real tenant workflow write and authenticated browser verification are pending.
+
+npm latest and the verified onboarding template pin are 0.1.36 (template main
+`af1ec33`). Trusted publishing run 47308871800 uploaded the package with
+provenance. Its subsequent npm 11 signature check failed on an unavailable
+lru-cache attestation key. npm 12.2.3 independently verified all 318 source
+dependency signatures and 107 attestations. The downloaded tarball matched
+registry SHA-512. A fresh onboarding checkout installed the public release,
+passed a clean engine-strict install and production audit, built four pages,
+and verified 233 dependency signatures and 95 attestations. The workflow
+now uses the verified client for that final check. Existing tenant upgrades
+are separate. DefineMG remains on 0.1.35.
 
 # Lanza 0.1.35 and DefineMG deployment — December 3, 2026
 

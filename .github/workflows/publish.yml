@@ -68,5 +68,5 @@ jobs:
       - name: Publish with provenance
         run: npm publish --provenance --access public --ignore-scripts=false
 
-      # Prove the published artifact is the one this run built.
-      - run: npm audit signatures
+      # Verify dependency signatures with a client that supports current attestation keys.
+      - run: npm exec --yes --package=npm@12.2.3 -- npm audit signatures
