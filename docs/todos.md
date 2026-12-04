@@ -1,3 +1,24 @@
+# Security and upgrade review — December 3, 2026
+
+Prepared 0.1.36 locally at source commit `ae2bf8c` on `fix/verified-updates-and-draft-integrity`.
+Entry and content-type writes use the revisions they read. Schema and template checks honor staging deletions.
+Software distinguishes the running CMS build from both Git pins. Verified updates test the candidate
+and lockfile before advancing staging. Tenant setup and supported Node versions are in
+[verified updates](verified-update-workflow.md).
+
+670 server/script and 683 CMS tests passed on Node 22.23.4. Full root audit clean. Site checker
+reported zero errors and warnings. Astro check reported zero errors, zero warnings and 99 hints.
+The shared site built 15 pages. Both the packed four-page starter and the 39-page DefineMG
+upgrade compiled Pages Functions and had zero production advisories after clean installs.
+DefineMG retained its four existing script warnings and its rendered main content matched the
+baseline. Empty collection and bundle-size warnings remain. The old incompatible tenant
+snapshot failed verification with its original 20 errors and the test staging tip stayed intact.
+
+The workflow passed local authorization, validation and build exercises. Hosted GitHub dispatch,
+a real tenant workflow write and authenticated browser verification are pending. npm latest and
+the remote onboarding template still pin 0.1.35. Next action is owner approval to publish
+0.1.36 and update the onboarding pin. Existing tenants require a separate reviewed upgrade.
+
 # Lanza 0.1.35 and DefineMG deployment — December 3, 2026
 
 Writing tools live in Details. Both publish routes use the grouped review and its
