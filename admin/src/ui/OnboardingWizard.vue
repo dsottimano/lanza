@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MediaPicker from "../fields/MediaPicker.vue";
 // First-run onboarding. Two steps — logo, languages — then writes everything to
 // the repo through the proxy: the logo asset + appearance.json (logo) + site.json
 // (locale set + `onboarded: true`). Look/feel is set later in Settings → Brand,
@@ -22,6 +23,11 @@ const busy = ref(false);
 // Step 1 — logo (optional)
 const logoFile = ref<File | null>(null);
 const logoPreview = ref("");
+function chooseLogo(url: string) {
+  if (logoFile.value) URL.revokeObjectURL(logoPreview.value);
+  logoFile.value = null;
+  logoPreview.value = url;
+}
 function onLogo(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0] ?? null;
   logoFile.value = file;
@@ -48,7 +54,7 @@ async function finish() {
   busy.value = true;
   try {
     // 1. Logo asset (optional) → its committed public path.
-    let logoPath = "";
+    let logoPath = logoPreview.value;
     if (logoFile.value) logoPath = await uploadImage(props.client, logoFile.value);
 
     // 2. appearance.json — record the logo (if any); the look/feel is set later
@@ -116,6 +122,7 @@ const card =
               <img v-if="logoPreview" :src="logoPreview" alt="Logo preview" class="max-h-full max-w-full" />
               <span v-else class="text-xs text-zinc-500">No logo</span>
             </div>
+      <MediaPicker :client="client" @select="chooseLogo" />
             <label class="btn btn-ghost cursor-pointer">
               Choose image…
               <input type="file" accept="image/*" class="hidden" @change="onLogo" />

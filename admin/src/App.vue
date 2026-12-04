@@ -26,6 +26,7 @@ const lazyPane = (loader: () => Promise<unknown>) =>
 const EditorView = lazyPane(() => import("./ui/EditorView.vue"));
 const RecordEditor = lazyPane(() => import("./ui/RecordEditor.vue"));
 const SettingsView = lazyPane(() => import("./ui/SettingsView.vue"));
+const MediaGallery = lazyPane(() => import("./ui/MediaGallery.vue"));
 const BlocksView = lazyPane(() => import("./ui/BlocksView.vue"));
 const RedirectsView = lazyPane(() => import("./ui/RedirectsView.vue"));
 const SiteHealthView = lazyPane(() => import("./ui/SiteHealthView.vue"));
@@ -77,6 +78,7 @@ type Pane =
   | "languages"
   | "headerFooter"
   | "brandThemes"
+  | "media"
   | "blocks"
   | "contentTypes"
   | "people"
@@ -191,6 +193,7 @@ const pane = computed<Pane>(() => {
       return "publish";
     case "pending":
       return "pending";
+    case "media": return "media";
     case "help":
       return "help";
     default:
@@ -302,6 +305,7 @@ function onOnboarded() {
       :languages-open="pane === 'languages'"
       :header-footer-open="pane === 'headerFooter'"
       :brand-themes-open="pane === 'brandThemes'"
+      :media-open="pane === 'media'"
       :blocks-open="pane === 'blocks'"
       :health-open="pane === 'health'"
       :updates-open="pane === 'updates'"
@@ -321,6 +325,7 @@ function onOnboarded() {
       @languages="openPanel('languages')"
       @header-footer="openPanel('header-footer')"
       @brand-themes="openPanel('brand-themes')"
+      @media="navigate('/media')"
       @blocks="openPanel('blocks')"
       @health="openPanel('health')"
       @updates="openPanel('updates')"
@@ -398,6 +403,7 @@ function onOnboarded() {
       <SiteHealthView v-else-if="pane === 'health'" :client="client" @back="backToList" />
       <UpdatesView v-else-if="pane === 'updates'" :client="client" @back="backToList" />
       <HelpView v-else-if="pane === 'help'" @back="backToList" />
+      <MediaGallery v-else-if="pane === 'media'" :client="client" />
       <BlocksView v-else-if="pane === 'blocks'" :client="client" @back="backToList" />
       <LanguagesView
         v-else-if="pane === 'languages'"

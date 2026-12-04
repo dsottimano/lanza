@@ -19,6 +19,7 @@ const props = defineProps<{
   languagesOpen: boolean;
   headerFooterOpen: boolean;
   brandThemesOpen: boolean;
+  mediaOpen?: boolean;
   blocksOpen: boolean;
   healthOpen: boolean;
   updatesOpen: boolean;
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   (e: "languages"): void;
   (e: "headerFooter"): void;
   (e: "brandThemes"): void;
+  (e: "media"): void;
   (e: "blocks"): void;
   (e: "health"): void;
   (e: "updates"): void;
@@ -180,6 +182,7 @@ const itemActive = "nav-item--active";
             >
               <SidebarIcon :name="c.name" />{{ c.label }}
             </button>
+            <button :class="[item, mediaOpen ? itemActive : '']" :aria-current="mediaOpen ? 'page' : undefined" @click="emit('media')"><SidebarIcon name="media" />Media</button>
           </div>
         </div>
       </div>

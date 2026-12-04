@@ -29,6 +29,7 @@ export const router = createRouter({
     { path: "/settings/:panel", name: "settings", component: Blank },
     { path: "/publish", name: "publish", component: Blank },
     { path: "/pending", name: "pending", component: Blank },
+    { path: "/media", name: "media", component: Blank },
     { path: "/help", name: "help", component: Blank },
     { path: "/:collection/:locale", name: "list", component: Blank },
     { path: "/:collection/:locale/:slug", name: "entry", component: Blank },

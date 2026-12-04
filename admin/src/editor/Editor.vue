@@ -83,5 +83,6 @@ defineExpose({ editor, getHTML, setHTML, focus, link: () => rich.value?.link() }
 .preserved-prose > div { margin:.8em 0; }
 .heading { font-size:1.5em; font-weight:700; }
 .protected-html { display:block; border:1px solid var(--border); padding:.6rem 1rem; font: .9rem/1.4 var(--font-body); }
-[contenteditable]:focus { outline:2px solid var(--border); }
+[contenteditable]:focus { outline:none; }
+.preserved-prose > div:focus-within { box-shadow:-2px 0 var(--border); padding-inline-start:.5rem; margin-inline-start:-.5rem; }
 </style>

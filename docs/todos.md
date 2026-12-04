@@ -1,3 +1,7 @@
+# December 4 writing focus follow-up
+
+Prepared 0.1.38 with a paragraph focus indicator, a searchable Media sidebar and a shared image picker. The picker lists supported raster images from public site folders, including original tenant assets and CMS uploads. Selecting an existing image updates the field in the current editor. Uploads use the existing staging upload operation. Gallery browsing is available in the CMS; MCP has no dedicated gallery picker. Verified 670 server/script tests, 684 CMS tests, clean shared site validation and a 15-page shared build. DefineMG's four existing template warnings remain. Preserve the staged article edits when deploying the software separately.
+
 # December 4 editor and agent connection handoff
 
 Released 0.1.37 from source commit `a0711c9` on `fix/verified-updates-and-draft-integrity`. The CMS header exposes the existing agent connection panel to authorized administrators in regular and focus views. Custom bodies can be edited as text passages or HTML source with a sandboxed structural preview.

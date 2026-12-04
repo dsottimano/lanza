@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MediaPicker from "../../fields/MediaPicker.vue";
 import { computed, inject, ref } from "vue";
 import { type NodeViewProps, NodeViewWrapper, NodeViewContent } from "@tiptap/vue-3";
 import { safeImageUrl } from "../url";
@@ -33,6 +34,7 @@ function onPick(e: Event) {
         {{ uploading ? "…" : "＋" }}
         <input type="file" accept="image/*" :disabled="uploading || !client" @change="onPick" />
       </label>
+      <MediaPicker :client="client" @select="updateAttributes({ avatar: $event })" />
       <span class="who">
         <input
           class="who-input"

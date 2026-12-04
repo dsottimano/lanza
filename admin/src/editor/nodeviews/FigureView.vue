@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MediaPicker from "../../fields/MediaPicker.vue";
 import { computed, inject, ref } from "vue";
 import { type NodeViewProps, NodeViewWrapper, NodeViewContent } from "@tiptap/vue-3";
 import { safeImageUrl } from "../url";
@@ -54,6 +55,7 @@ function onPick(e: Event) {
 <template>
   <NodeViewWrapper class="figure" data-drag-handle>
     <div class="figure-tools" contenteditable="false">
+      <MediaPicker :client="client" @select="updateAttributes({ src: $event })" />
       <button type="button" class="figure-remove" @click.stop="removeImage">Remove image</button>
     </div>
     <template v-if="safeSrc">

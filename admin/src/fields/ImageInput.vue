@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MediaPicker from "./MediaPicker.vue";
 // Image field: upload a file (committed to the repo under MEDIA.dir, served
 // from MEDIA.publicPrefix). The upload is its own commit; the stored value is
 // the public path.
@@ -10,7 +11,8 @@ import { safeImageUrl } from "../editor/url";
 
 defineProps<{ inputId?: string }>();
 const model = defineModel<string>();
-const { uploading, pick } = useImageUpload(inject(CLIENT_KEY));
+const client = inject(CLIENT_KEY);
+const { uploading, pick } = useImageUpload(client);
 
 // Reuse the one image-URL policy for the preview instead of re-testing the
 // scheme here: a non-http(s)/non-local value yields "" and shows no preview.
@@ -36,6 +38,7 @@ function onPick(e: Event) {
     />
 
     <div class="flex flex-wrap items-center gap-3">
+      <MediaPicker :client="client" @select="model = $event" />
       <label
         class="btn btn-ghost relative cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-[var(--accent)]"
         :class="{ 'pointer-events-none opacity-60': uploading }"

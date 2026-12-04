@@ -3,6 +3,7 @@ defineProps<{ name: string }>();
 
 // Shared stroke weight keeps navigation quiet and recognizable at small sizes.
 const paths: Record<string, string> = {
+  media: 'M3 4h18v16H3z M3 17l5-5 4 4 3-3 6 6 M15 8h.01',
   posts: 'M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5',
   pages: 'M7 3h7l4 4v14H7z M14 3v5h4 M4 7v13',
   categories: 'M3 6h7l2 2h9v12H3z M3 6V4h7l2 2',

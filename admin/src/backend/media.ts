@@ -1,5 +1,5 @@
 import type { GitHubClient } from "./github";
-import { MEDIA } from "./config";
+import { MEDIA, REPO } from "./config";
 
 // Shared image-upload helper used by the form image field and the editor's
 // Figure card. Commits the file under MEDIA.dir and returns its public path.
@@ -82,4 +82,33 @@ export async function uploadImage(client: GitHubClient, file: File): Promise<str
   const path = `${MEDIA.dir}/${name}`;
   await client.uploadBinary(path, base64, `lanza: upload ${name}`, sha);
   return `${MEDIA.publicPrefix}/${name}`;
+}
+
+/** Paths relative to the public site, including tenant-provided image folders. */
+export async function listMedia(client: GitHubClient): Promise<string[]> {
+  const root = await client.getTree(REPO.branch, false);
+  const folder = root.tree.find(entry => entry.type === "tree" && entry.path === "public");
+  if (!folder) return [];
+  const paths: string[] = [];
+  async function collect(sha: string, prefix: string) {
+    const result = await client.getTree(sha);
+    if (result.truncated) {
+      const direct = await client.getTree(sha, false);
+      for (const entry of direct.tree) {
+        if (entry.type === "tree") await collect(entry.sha, prefix + entry.path + "/");
+        else add(entry, prefix);
+      }
+    } else {
+      for (const entry of result.tree) add(entry, prefix);
+    }
+  }
+  function add(entry: { type: string; mode: string; path: string }, prefix: string) {
+    const path = prefix + entry.path;
+    if (entry.type !== "blob" || entry.mode === "120000" || path.startsWith("admin/")) return;
+    const extension = /\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase();
+    if (!extension || !ALLOWED_EXT.has(extension)) return;
+    paths.push("/" + path.split("/").map(encodeURIComponent).join("/"));
+  }
+  await collect(folder.sha, "");
+  return paths.sort();
 }

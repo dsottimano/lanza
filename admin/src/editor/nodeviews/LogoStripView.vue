@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MediaPicker from "../../fields/MediaPicker.vue";
 import { computed, inject, ref } from "vue";
 import { type NodeViewProps, NodeViewWrapper } from "@tiptap/vue-3";
 import { safeImageUrl } from "../url";
@@ -39,6 +40,7 @@ function remove(i: number) {
       <div v-if="!logos.length" class="logo-empty">No logos yet — add your first below.</div>
     </div>
     <div class="logo-actions">
+      <MediaPicker :client="client" @select="commit([...logos, { src: $event, alt: '' }])" />
       <label class="logo-btn" :class="{ busy: uploading }">
         {{ uploading ? "Uploading…" : "Upload logo" }}
         <input type="file" accept="image/*" :disabled="uploading" @change="onPick" />
