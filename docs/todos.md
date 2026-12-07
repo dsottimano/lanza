@@ -1,8 +1,10 @@
 # December 7 agent connection recovery
 
-Prepared shared 0.1.39 locally from 3fe0b5f. Connect an agent can retrieve a pending GitHub approval after reopening the panel, explains which tab to return to, and supplies a Claude Code command with the site URL and bearer credential. Already-consumed or expired approvals require a fresh code. Tokens remain in memory on the CMS side.
+Released shared 0.1.39 from source 21c0df0. Connect an agent can retrieve a pending GitHub approval after reopening the panel, explains which tab to return to, and supplies a Claude Code command with the site URL and bearer credential. Already-consumed or expired approvals require a fresh code. Tokens remain in memory on the CMS side.
 
-670 server/script tests and 686 CMS tests passed. Site validation was clean. The shared build produced 15 pages and a clean onboarding checkout built four pages with the local tarball. Empty collection and bundle-size warnings remain. Chrome loaded the built admin shell locally. Live GitHub approval and Claude connectivity on DefineMG remain unverified. npm latest and the onboarding main pin are still 0.1.38 (critical 0.1.5). Pending authorization to publish, update the template and separately upgrade DefineMG.
+670 server/script tests and 686 CMS tests passed. Site validation was clean. The shared build produced 15 pages and a clean onboarding checkout built four pages with the local tarball. Empty collection and bundle-size warnings remain. Chrome loaded the built admin shell locally. Trusted publishing run 47878232427 succeeded. Verified npm latest 0.1.39, critical 0.1.5, and downloaded registry SHA-512. A clean onboarding install built four pages from the public package. Verified the exact onboarding main pin at 29bcb77.
+
+DefineMG production 6585b45 and staging d01d5c8 both passed clean installs and built 39 pages. Eight tenant contact tests passed. The four existing template script warnings remain. Compared each branch against its pre-upgrade tree. Only the package and lockfile changed on each branch, preserving the separate article revisions. Cloudflare Pages deployments 0b5dd0e1 and 80f59ae7 succeeded. Verified the production and staging sign-in pages and live article markup. The live CMS asset requires sign-in. The remaining check is the colleague's GitHub approval and connected Claude session.
 
 # December 4 writing focus follow-up
 
