@@ -13,13 +13,13 @@ import SettingsHeader from "./SettingsHeader.vue";
 //
 // The token is shown ONCE. Nothing stores it — not a cookie, not the repository,
 // not us. Losing it costs one more authorization; keeping a copy of it costs more.
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { access } from "../backend/access";
 import { codexSetupCommand } from "../backend/agent-setup";
 
 defineEmits<{ (e: "back"): void }>();
 
-type Step = "idle" | "waiting" | "done" | "error";
+type Step = "idle" | "starting" | "waiting" | "done" | "error";
 
 const step = ref<Step>("idle");
 const userCode = ref("");
@@ -29,14 +29,19 @@ const expiring = ref(false);
 const ready = ref(true);
 const message = ref("");
 const copied = ref(false);
-const commandCopied = ref(false);
-const commandCopyError = ref(false);
+const commandCopied = ref("");
+const commandCopyError = ref("");
 
 const installUrl = "https://github.com/apps/lanza-agents/installations/new";
 const mcpUrl = computed(() => `${window.location.origin}/api/mcp`);
 const setupCommand = computed(() => codexSetupCommand(mcpUrl.value, token.value, access.repo || "site"));
 
-let cancelled = false;
+let attempt = 0;
+onBeforeUnmount(() => { attempt++; });
+
+const claudeCommand = computed(() =>
+  `claude mcp add --transport http lanza ${mcpUrl.value} --header "Authorization: Bearer ${token.value}"`
+);
 
 async function post(path: string): Promise<Record<string, unknown>> {
   const res = await fetch(path, { method: "POST", headers: { accept: "application/json" } });
@@ -53,37 +58,47 @@ function fail(text: string) {
 }
 
 async function start() {
-  cancelled = false;
+  const current = ++attempt;
+  step.value = "starting";
   copied.value = false;
-  commandCopied.value = false;
-  commandCopyError.value = false;
+  commandCopied.value = "";
+  commandCopyError.value = "";
   token.value = "";
   message.value = "";
   try {
     const view = await post("/admin/api/auth/agent/start");
+    if (current !== attempt) return;
     userCode.value = String(view.userCode ?? "");
     if (view.verificationUri) verifyUrl.value = String(view.verificationUri);
     step.value = "waiting";
-    void poll(Number(view.interval) || 5);
+    void poll(current, Number(view.interval) || 5);
   } catch (e) {
-    fail(e instanceof Error ? e.message : "Could not start the authorization.");
+    if (current === attempt) fail(e instanceof Error ? e.message : "Could not start the authorization.");
   }
 }
 
-async function poll(intervalSec: number) {
+function resume() {
+  userCode.value = "";
+  step.value = "waiting";
+  void poll(++attempt, 5, true);
+}
+
+async function poll(current: number, intervalSec: number, immediate = false) {
   let wait = Math.max(intervalSec, 5);
   // GitHub's device codes last 15 minutes; stop there rather than polling forever.
   const deadline = Date.now() + 15 * 60 * 1000;
-  while (!cancelled && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, wait * 1000));
-    if (cancelled) return;
+  while (current === attempt && Date.now() < deadline) {
+    if (!immediate) await new Promise((r) => setTimeout(r, wait * 1000));
+    immediate = false;
+    if (current !== attempt) return;
     let body: Record<string, unknown>;
     try {
       body = await post("/admin/api/auth/agent/poll");
     } catch (e) {
-      fail(e instanceof Error ? e.message : "GitHub could not be reached.");
+      if (current === attempt) fail(e instanceof Error ? e.message : "GitHub could not be reached.");
       return;
     }
+    if (current !== attempt) return;
     if (body.status === "pending") {
       // `slow_down` comes back as a longer interval; honour it or GitHub starts
       // refusing outright.
@@ -98,7 +113,7 @@ async function poll(intervalSec: number) {
       return;
     }
     if (body.status === "restart") {
-      fail("That authorization expired. Start again.");
+      fail("There is no pending GitHub code. Get a new code and approve it to receive a token.");
       return;
     }
     fail(
@@ -108,11 +123,11 @@ async function poll(intervalSec: number) {
     );
     return;
   }
-  if (!cancelled) fail("That authorization expired. Start again.");
+  if (current === attempt) fail("That authorization expired. Start again.");
 }
 
 function cancel() {
-  cancelled = true;
+  attempt++;
   step.value = "idle";
 }
 
@@ -125,25 +140,24 @@ async function copy() {
   }
 }
 
-async function copyCommand() {
-  commandCopyError.value = false;
+async function copyCommand(client: "claude" | "codex") {
+  commandCopyError.value = "";
   try {
-    await navigator.clipboard.writeText(setupCommand.value);
-    commandCopied.value = true;
+    await navigator.clipboard.writeText(client === "claude" ? claudeCommand.value : setupCommand.value);
+    commandCopied.value = client;
   } catch {
-    commandCopied.value = false;
-    commandCopyError.value = true;
+    commandCopied.value = "";
+    commandCopyError.value = client;
   }
 }
 </script>
 
 <template>
-  <div class="settings-page">
+  <div class="settings-page" data-lanza-origin="agent">
     <SettingsHeader title="Connect an agent" @back="$emit('back')">
       <template #description><p>
         Let an agent read and edit this site's content directly.
-        Authorize it with your GitHub account, then copy the setup command for Codex CLI
-        or configure an MCP client that supports bearer tokens.
+        Approve a code with your GitHub account, then finish setup in Claude Code, Codex or another MCP client.
       </p></template>
     </SettingsHeader>
 
@@ -158,7 +172,7 @@ async function copyCommand() {
           nothing else.
         </p>
         <a class="btn btn-ghost inline-flex px-4" :href="installUrl" target="_blank" rel="noopener">
-          Install on GitHub
+          Install on GitHub (opens a new tab)
         </a>
       </section>
 
@@ -168,18 +182,22 @@ async function copyCommand() {
 
         <div v-if="step === 'idle'">
           <p class="mb-3 max-w-prose text-sm text-zinc-600">
-            GitHub will show you a code to type. The token comes back here.
+            Keep this tab open. Get a code here, approve it in the GitHub tab, then switch back here for your token.
           </p>
-          <button class="btn btn-primary px-4" @click="start">Get a token</button>
+          <button class="btn btn-primary px-4" @click="start">Get a GitHub code</button>
+          <button class="btn btn-ghost" @click="resume">Already approved a code? Retrieve token</button>
         </div>
 
+        <p v-else-if="step === 'starting'" role="status">Requesting a code from GitHub…</p>
         <div v-else-if="step === 'waiting'" class="card px-4 py-4">
+          <template v-if="userCode">
           <p class="mb-2 text-sm text-zinc-600">Enter this code at GitHub:</p>
           <p class="mb-3 font-mono text-2xl tracking-[0.2em] text-zinc-900">{{ userCode }}</p>
           <a class="btn btn-primary inline-flex px-4" :href="verifyUrl" target="_blank" rel="noopener">
-            Open GitHub
+            Open GitHub in a new tab
           </a>
-          <p class="mt-3 text-sm text-zinc-500">Waiting for you to approve it…</p>
+          </template>
+          <p role="status" class="mt-3 text-sm text-zinc-500">Waiting for GitHub. After approval, close the GitHub tab or switch back to this tab. Your token will appear here automatically.</p>
           <button class="mt-2 text-sm text-zinc-500 underline transition hover:text-zinc-900" @click="cancel">
             Cancel
           </button>
@@ -187,7 +205,7 @@ async function copyCommand() {
 
         <div v-else-if="step === 'error'" class="card px-4 py-4">
           <p class="mb-3 text-sm text-red-700">{{ message }}</p>
-          <button class="btn btn-ghost px-4" @click="start">Try again</button>
+          <button class="btn btn-ghost px-4" @click="start">Get a new GitHub code</button>
         </div>
 
         <div v-else class="card px-4 py-4">
@@ -205,7 +223,8 @@ async function copyCommand() {
           <p v-if="!ready" class="mt-4 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-950">
             <strong class="font-semibold">This token cannot reach the site yet.</strong>
             That usually means step 1 was skipped, or the install did not include this
-            repository. Install it, then get a new token.
+            repository. Check the app installation and your site administrator access, then get a new token.
+            <button class="btn btn-ghost" @click="start">Get a new token</button>
           </p>
           <p v-else-if="expiring" class="mt-4 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-950">
             <strong class="font-semibold">This token expires in about 8 hours.</strong>
@@ -216,25 +235,32 @@ async function copyCommand() {
       </section>
 
       <!-- Step 3: paste -->
-      <section class="mb-10">
+      <section v-if="step === 'done' && ready && token" class="mb-10">
         <h2 class="mb-1 text-sm font-semibold text-zinc-900">3. Add it to your agent</h2>
-        <div v-if="step === 'done' && ready && token" class="mb-6">
-          <h3 class="mb-2 text-sm font-medium text-zinc-900">Codex CLI · macOS / Linux (Bash or Zsh)</h3>
+        <div class="mb-6">
+          <h3 class="mb-2 text-sm font-medium text-zinc-900">Claude Code</h3>
+          <p class="mb-3 text-sm text-zinc-600">Run this command in your project terminal. It includes your private token and may be saved in terminal history. Open Claude Code there and enter <code>/mcp</code> to check the connection.</p>
+          <pre class="mb-6 overflow-x-auto rounded bg-zinc-100 px-3 py-2 text-xs"><code>{{ claudeCommand }}</code></pre>
+          <button class="btn btn-primary" @click="copyCommand('claude')">{{ commandCopied === 'claude' ? "Copied" : "Copy Claude Code command" }}</button>
+          <p v-if="commandCopyError === 'claude'" role="alert">Select and copy the command above.</p>
+          <details class="mt-6">
+          <summary class="mb-2 cursor-pointer text-sm font-medium">Codex CLI · macOS / Linux (Bash or Zsh)</summary>
           <p class="mb-3 max-w-prose text-sm text-zinc-600">
             Copy both lines into your terminal. Your token and this site's address are already included.
             Then run <code>codex</code> in that same terminal so it can read the token.
           </p>
           <pre class="mb-3 overflow-x-auto rounded bg-zinc-100 px-3 py-2 text-xs text-zinc-900"><code>{{ setupCommand }}</code></pre>
-          <button class="btn btn-primary px-4" @click="copyCommand">
-            {{ commandCopied ? "Copied" : "Copy setup command" }}
+          <button class="btn btn-primary px-4" @click="copyCommand('codex')">
+            {{ commandCopied === 'codex' ? "Copied" : "Copy setup command" }}
           </button>
-          <p v-if="commandCopyError" role="alert" class="mt-2 text-sm text-red-700">
+          <p v-if="commandCopyError === 'codex'" role="alert" class="mt-2 text-sm text-red-700">
             Could not copy. Select and copy both lines above.
           </p>
           <p class="mt-3 max-w-prose text-sm text-zinc-500">
             The server configuration is saved, but the token is available only in this terminal session.
             A new terminal needs the export line again. The command contains your credential and may be saved in shell history.
           </p>
+          </details>
         </div>
         <p class="mb-3 max-w-prose text-sm text-zinc-600">
           For other clients that support bearer tokens, add a remote MCP server with this address
